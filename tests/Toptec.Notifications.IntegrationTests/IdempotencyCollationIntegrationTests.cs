@@ -9,8 +9,15 @@ using Xunit;
 
 namespace Toptec.Notifications.IntegrationTests;
 
+/// <summary>
+/// Verifies case-sensitive key comparison and safe handling of source names that collide under SQL collation.
+/// </summary>
 public sealed class IdempotencyCollationIntegrationTests
 {
+    /// <summary>
+    /// Verifies that idempotency key comparison preserves case.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Idempotency_key_comparison_preserves_case()
     {
@@ -36,6 +43,10 @@ public sealed class IdempotencyCollationIntegrationTests
         Assert.Equal(2, await context.OutboxMessages.CountAsync());
     }
 
+    /// <summary>
+    /// Verifies that case variant source never returns another sources notification id.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Case_variant_source_never_returns_another_sources_notification_id()
     {
@@ -60,6 +71,11 @@ public sealed class IdempotencyCollationIntegrationTests
         Assert.NotEqual(first.NotificationId, second.NotificationId);
     }
 
+    /// <summary>
+    /// Builds a deterministic Telegram test request using the supplied key.
+    /// </summary>
+    /// <param name="idempotencyKey">Stable business-event key within the source and channel.</param>
+    /// <returns>A notification message with fixed text.</returns>
     private static NotificationMessage CreateMessage(string idempotencyKey)
     {
         return new NotificationMessage

@@ -5,8 +5,21 @@ using Toptec.Notifications.Infrastructure.Persistence.Entities;
 
 namespace Toptec.Notifications.Infrastructure.Persistence.Configurations;
 
+/// <summary>
+/// Defines the SQL Server outbox entity mapping, indexes and lifecycle constraints.
+/// </summary>
+/// <remarks>
+/// Numeric status and channel values, column lengths and index semantics must remain compatible with the publisher and migration scripts.
+/// </remarks>
 internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessageEntity>
 {
+    /// <summary>
+    /// Applies the outbox table schema, column types, unique idempotency index, claim index and check constraints.
+    /// </summary>
+    /// <remarks>
+    /// Changes to this mapping require a reviewed migration and coordinated SDK updates.
+    /// </remarks>
+    /// <param name="builder">EF Core entity builder for the OutboxMessageEntity mapping.</param>
     public void Configure(EntityTypeBuilder<OutboxMessageEntity> builder)
     {
         builder.ToTable("OutboxMessages", table =>

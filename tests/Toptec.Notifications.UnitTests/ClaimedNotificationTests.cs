@@ -7,8 +7,14 @@ using Xunit;
 
 namespace Toptec.Notifications.UnitTests;
 
+/// <summary>
+/// Verifies the invariants and metadata preservation of a claimed notification.
+/// </summary>
 public sealed class ClaimedNotificationTests
 {
+    /// <summary>
+    /// Verifies that constructor preserves claim metadata.
+    /// </summary>
     [Fact]
     public void Constructor_preserves_claim_metadata()
     {
@@ -36,6 +42,9 @@ public sealed class ClaimedNotificationTests
         Assert.Equal(lockedUntil.ToUniversalTime(), claimed.LockedUntil);
     }
 
+    /// <summary>
+    /// Verifies that constructor rejects a non positive attempt count.
+    /// </summary>
     [Fact]
     public void Constructor_rejects_a_non_positive_attempt_count()
     {
@@ -47,6 +56,9 @@ public sealed class ClaimedNotificationTests
                 DateTimeOffset.UtcNow.AddMinutes(1)));
     }
 
+    /// <summary>
+    /// Verifies that constructor rejects an empty lock token.
+    /// </summary>
     [Fact]
     public void Constructor_rejects_an_empty_lock_token()
     {
@@ -58,6 +70,9 @@ public sealed class ClaimedNotificationTests
                 DateTimeOffset.UtcNow.AddMinutes(1)));
     }
 
+    /// <summary>
+    /// Verifies that constructor rejects a default lease expiration.
+    /// </summary>
     [Fact]
     public void Constructor_rejects_a_default_lease_expiration()
     {
@@ -69,6 +84,10 @@ public sealed class ClaimedNotificationTests
                 default));
     }
 
+    /// <summary>
+    /// Builds a valid envelope for claim-model tests.
+    /// </summary>
+    /// <returns>The test envelope.</returns>
     private static NotificationEnvelope CreateEnvelope()
     {
         return NotificationEnvelope.Create(

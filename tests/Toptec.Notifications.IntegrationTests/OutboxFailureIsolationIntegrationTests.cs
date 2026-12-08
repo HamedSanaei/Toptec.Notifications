@@ -10,8 +10,15 @@ using Xunit;
 
 namespace Toptec.Notifications.IntegrationTests;
 
+/// <summary>
+/// Verifies that enqueue failures and timeouts do not corrupt the consumer's independent transaction or cancellation semantics.
+/// </summary>
 public sealed class OutboxFailureIsolationIntegrationTests
 {
+    /// <summary>
+    /// Verifies that enqueue budget limits slow insert and preserves caller cancellation.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Enqueue_budget_limits_slow_insert_and_preserves_caller_cancellation()
     {
@@ -54,6 +61,10 @@ public sealed class OutboxFailureIsolationIntegrationTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publisher.PublishAsync(message, cancellation.Token));
     }
 
+    /// <summary>
+    /// Verifies that failed outbox write does not rollback the consumer transaction.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Failed_outbox_write_does_not_rollback_the_consumer_transaction()
     {

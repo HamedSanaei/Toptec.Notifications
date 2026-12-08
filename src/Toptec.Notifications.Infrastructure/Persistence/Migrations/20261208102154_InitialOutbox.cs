@@ -4,10 +4,18 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Toptec.Notifications.Infrastructure.Persistence.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Creates the initial notifications schema and persistence structures.
+    /// </summary>
+    /// <remarks>
+    /// Apply externally using EF migration tooling or the reviewed idempotent SQL script. Runtime hosts must not apply migrations automatically.
+    /// </remarks>
     public partial class InitialOutbox : Migration
     {
-        /// <inheritdoc />
+        /// <summary>
+        /// Creates the schema, outbox table, indexes, constraints and initial schema-version marker.
+        /// </summary>
+        /// <param name="migrationBuilder">EF Core builder used to describe migration operations.</param>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.EnsureSchema(name: "notifications");
@@ -89,7 +97,13 @@ namespace Toptec.Notifications.Infrastructure.Persistence.Migrations
                 unique: true);
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Reverses the initial migration by dropping its persistence objects.
+        /// </summary>
+        /// <remarks>
+        /// Destructive: removing these tables deletes queued notifications and their history. Back up or drain data before rollback.
+        /// </remarks>
+        /// <param name="migrationBuilder">EF Core builder used to describe migration operations.</param>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(name: "OutboxMessages", schema: "notifications");

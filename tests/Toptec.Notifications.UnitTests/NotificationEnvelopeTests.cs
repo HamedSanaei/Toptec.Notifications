@@ -6,8 +6,14 @@ using Xunit;
 
 namespace Toptec.Notifications.UnitTests;
 
+/// <summary>
+/// Verifies domain envelope creation, validation and normalization.
+/// </summary>
 public sealed class NotificationEnvelopeTests
 {
+    /// <summary>
+    /// Verifies that create builds an immutable envelope from a message.
+    /// </summary>
     [Fact]
     public void Create_builds_an_immutable_envelope_from_a_message()
     {
@@ -41,6 +47,9 @@ public sealed class NotificationEnvelopeTests
         Assert.Equal(createdAt.ToUniversalTime(), envelope.CreatedAt);
     }
 
+    /// <summary>
+    /// Verifies that create generates an identifier when one is not supplied.
+    /// </summary>
     [Fact]
     public void Create_generates_an_identifier_when_one_is_not_supplied()
     {
@@ -52,6 +61,9 @@ public sealed class NotificationEnvelopeTests
         Assert.NotEqual(Guid.Empty, envelope.Id);
     }
 
+    /// <summary>
+    /// Verifies that create uses payload contract version one.
+    /// </summary>
     [Fact]
     public void Create_uses_payload_contract_version_one()
     {
@@ -63,6 +75,9 @@ public sealed class NotificationEnvelopeTests
         Assert.Equal(1, envelope.PayloadVersion.Value);
     }
 
+    /// <summary>
+    /// Verifies that create allows recipient and correlation id to be omitted.
+    /// </summary>
     [Fact]
     public void Create_allows_recipient_and_correlation_id_to_be_omitted()
     {
@@ -75,6 +90,9 @@ public sealed class NotificationEnvelopeTests
         Assert.Null(envelope.CorrelationId);
     }
 
+    /// <summary>
+    /// Verifies that create rejects an undefined channel.
+    /// </summary>
     [Fact]
     public void Create_rejects_an_undefined_channel()
     {
@@ -90,6 +108,9 @@ public sealed class NotificationEnvelopeTests
                 DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Verifies that create rejects a missing channel.
+    /// </summary>
     [Fact]
     public void Create_rejects_a_missing_channel()
     {
@@ -106,6 +127,9 @@ public sealed class NotificationEnvelopeTests
                 DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Verifies that create rejects missing content.
+    /// </summary>
     [Fact]
     public void Create_rejects_missing_content()
     {
@@ -118,6 +142,9 @@ public sealed class NotificationEnvelopeTests
                 DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Verifies that create rejects an empty idempotency key.
+    /// </summary>
     [Fact]
     public void Create_rejects_an_empty_idempotency_key()
     {
@@ -130,6 +157,9 @@ public sealed class NotificationEnvelopeTests
                 DateTimeOffset.UtcNow));
     }
 
+    /// <summary>
+    /// Verifies that create rejects an empty notification identifier.
+    /// </summary>
     [Fact]
     public void Create_rejects_an_empty_notification_identifier()
     {
@@ -141,6 +171,9 @@ public sealed class NotificationEnvelopeTests
                 Guid.Empty));
     }
 
+    /// <summary>
+    /// Verifies that create rejects a default creation timestamp.
+    /// </summary>
     [Fact]
     public void Create_rejects_a_default_creation_timestamp()
     {
@@ -151,6 +184,9 @@ public sealed class NotificationEnvelopeTests
                 default));
     }
 
+    /// <summary>
+    /// Verifies that create rejects a blank source system.
+    /// </summary>
     [Fact]
     public void Create_rejects_a_blank_source_system()
     {
@@ -158,12 +194,19 @@ public sealed class NotificationEnvelopeTests
             new SourceSystem("  "));
     }
 
+    /// <summary>
+    /// Verifies that text content rejects empty text.
+    /// </summary>
     [Fact]
     public void Text_content_rejects_empty_text()
     {
         Assert.Throws<ArgumentException>(() => new TextContent("  "));
     }
 
+    /// <summary>
+    /// Builds a valid baseline message for envelope validation tests.
+    /// </summary>
+    /// <returns>The baseline notification request.</returns>
     private static NotificationMessage CreateMessage()
     {
         return new NotificationMessage

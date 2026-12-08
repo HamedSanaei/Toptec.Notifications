@@ -4,8 +4,18 @@ using Toptec.Notifications.Infrastructure.Persistence.Entities;
 
 namespace Toptec.Notifications.Infrastructure.Persistence.Configurations;
 
+/// <summary>
+/// Maps the schema version marker used by runtime compatibility checks.
+/// </summary>
 internal sealed class SchemaVersionConfiguration : IEntityTypeConfiguration<SchemaVersionEntity>
 {
+    /// <summary>
+    /// Configures the schema-version table, component key and column constraints.
+    /// </summary>
+    /// <remarks>
+    /// Keep the version marker synchronized with externally applied migrations.
+    /// </remarks>
+    /// <param name="builder">EF Core entity builder for the SchemaVersionEntity mapping.</param>
     public void Configure(EntityTypeBuilder<SchemaVersionEntity> builder)
     {
         builder.ToTable("SchemaVersions");

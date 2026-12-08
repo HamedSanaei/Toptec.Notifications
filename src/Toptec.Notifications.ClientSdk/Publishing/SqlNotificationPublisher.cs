@@ -12,9 +12,11 @@ using Toptec.Notifications.Domain.ValueObjects;
 namespace Toptec.Notifications.ClientSdk.Publishing;
 
 /// <summary>
-/// Writes notification requests using a dedicated, non-enlisted SQL connection.
-/// This component deliberately does not retry or recover failed writes.
+/// Implements the ClientSdk write boundary using parameterized ADO.NET commands.
 /// </summary>
+/// <remarks>
+/// Uses a separate non-enlisted connection, a shared I/O cancellation budget and no automatic write retry. Successful enqueue is independent of the consumer transaction and does not imply delivery.
+/// </remarks>
 public sealed class SqlNotificationPublisher : INotificationPublisher
 {
     private static readonly EventId QueuedEvent = new(1600, "OutboxPublishQueued");
@@ -22,6 +24,9 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     private static readonly EventId FailedEvent = new(1602, "OutboxPublishFailed");
     private static readonly EventId ConflictEvent = new(1603, "OutboxIdempotencyConflict");
 
+    /// <summary>
+    /// Parameterized insert of a new Pending notification; keep its columns, types and status synchronized with the SQL migration.
+    /// </summary>
     private const string InsertSql = """
         INSERT INTO [notifications].[OutboxMessages]
         (
@@ -37,6 +42,9 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         );
         """;
 
+    /// <summary>
+    /// Parameterized duplicate lookup using the exact source identity, logical channel and business-event key.
+    /// </summary>
     private const string FindExistingSql = """
         SELECT TOP (1) [Id], [PayloadHash]
         FROM [notifications].[OutboxMessages]
@@ -51,6 +59,13 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     private readonly TimeSpan _enqueueTimeout;
     private readonly ILogger<SqlNotificationPublisher> _logger;
 
+    /// <summary>
+    /// Validates configuration and captures SQL connection settings without opening a connection.
+    /// </summary>
+    /// <param name="options">Publisher configuration; validated at construction.</param>
+    /// <param name="logger">Optional structured logger; a null logger uses NullLogger.</param>
+    /// <exception cref="ArgumentNullException">Options are null.</exception>
+    /// <exception cref="ArgumentException">Configuration is invalid.</exception>
     public SqlNotificationPublisher(
         NotificationsOptions options,
         ILogger<SqlNotificationPublisher>? logger = null)
@@ -77,6 +92,23 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<SqlNotificationPublisher>.Instance;
     }
 
+    /// <summary>
+    /// Validates, serializes and hashes a request, inserts it, or resolves an idempotency collision.
+    /// </summary>
+    /// <remarks>
+    /// Uses exact source comparison for duplicate lookup and deterministic payload hash. Invalid domain input throws before I/O; internal timeout and write failure return OUTBOX_WRITE_FAILED. Caller cancellation propagates. Retry ambiguity using the same key.
+    /// </remarks>
+    /// <param name="message">Notification request containing channel, content and idempotency metadata.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task yielding the persisted request outcome.</returns>
+    /// <exception cref="ArgumentException">The request contains invalid values.</exception>
+    /// <exception cref="NotSupportedException">The payload is unsupported.</exception>
+    /// <exception cref="OperationCanceledException">The caller cancels the operation.</exception>
+    /// <example>
+    /// <code>
+    /// var result = await publisher.PublishAsync(message, cancellationToken);
+    /// </code>
+    /// </example>
     public async Task<NotificationPublishResult> PublishAsync(
         NotificationMessage message,
         CancellationToken cancellationToken = default)
@@ -175,6 +207,18 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         }
     }
 
+    /// <summary>
+    /// Inserts a pending outbox row with explicitly typed SQL parameters.
+    /// </summary>
+    /// <remarks>
+    /// Uses the already opened non-enlisted connection and shared cancellation budget; unique-key violations are handled by the caller.
+    /// </remarks>
+    /// <param name="connection">Open non-enlisted SQL connection for the insert.</param>
+    /// <param name="envelope">Validated immutable notification envelope.</param>
+    /// <param name="payload">Serialized JSON notification payload.</param>
+    /// <param name="payloadHash">Uppercase hexadecimal SHA-256 hash of the UTF-8 payload.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
     private async Task InsertAsync(
         SqlConnection connection,
         NotificationEnvelope envelope,
@@ -207,6 +251,16 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Looks up an existing row by exact source, channel and idempotency key.
+    /// </summary>
+    /// <remarks>
+    /// Does not return another source's identifier even if the database unique index regards source names as equivalent.
+    /// </remarks>
+    /// <param name="connection">Open non-enlisted SQL connection used for duplicate lookup.</param>
+    /// <param name="envelope">Validated immutable notification envelope.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task yielding the existing identifier and stored hash, or null.</returns>
     private async Task<(Guid Id, string PayloadHash)?> FindExistingAsync(
         SqlConnection connection,
         NotificationEnvelope envelope,
@@ -234,11 +288,21 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         return (reader.GetGuid(0), reader.GetString(1).Trim());
     }
 
+    /// <summary>
+    /// Recognizes SQL Server duplicate-key errors 2601 and 2627.
+    /// </summary>
+    /// <param name="exception">Exception to inspect or classify without exposing its message.</param>
+    /// <returns>True if the SQL exception represents a unique-key violation.</returns>
     private static bool IsUniqueConstraintViolation(SqlException exception)
     {
         return exception.Number is 2601 or 2627;
     }
 
+    /// <summary>
+    /// Rejects envelope metadata exceeding SQL column limits before opening a connection.
+    /// </summary>
+    /// <param name="envelope">Validated immutable notification envelope.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The key, recipient or correlation identifier exceeds its limit.</exception>
     private static void ValidateStorageLengths(
         Toptec.Notifications.Domain.Entities.NotificationEnvelope envelope)
     {

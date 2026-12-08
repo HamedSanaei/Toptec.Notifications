@@ -13,11 +13,20 @@ using Xunit;
 
 namespace Toptec.Notifications.IntegrationTests;
 
+/// <summary>
+/// Exercises Telegram routing, classification, cancellation and direct or proxy transport behavior.
+/// </summary>
+/// <remarks>
+/// Uses fake API responses and local loopback servers, not a production bot.
+/// </remarks>
 public sealed class TelegramProviderTests
 {
     private const string ValidBotToken =
         "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi";
 
+    /// <summary>
+    /// Verifies that options validator rejects invalid token without echoing secret.
+    /// </summary>
     [Fact]
     public void Options_validator_rejects_invalid_token_without_echoing_secret()
     {
@@ -30,6 +39,9 @@ public sealed class TelegramProviderTests
         Assert.DoesNotContain(invalidToken, exception.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Verifies that options validator rejects proxy without a valid port.
+    /// </summary>
     [Fact]
     public void Options_validator_rejects_proxy_without_a_valid_port()
     {
@@ -48,6 +60,9 @@ public sealed class TelegramProviderTests
             () => TelegramOptionsValidator.Validate(options));
     }
 
+    /// <summary>
+    /// Verifies that options validator does not echo proxy password for invalid credentials.
+    /// </summary>
     [Fact]
     public void Options_validator_does_not_echo_proxy_password_for_invalid_credentials()
     {
@@ -70,6 +85,9 @@ public sealed class TelegramProviderTests
         Assert.DoesNotContain(proxyPassword, exception.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Verifies that client factory creates a client with an owned transport.
+    /// </summary>
     [Fact]
     public void Client_factory_creates_a_client_with_an_owned_transport()
     {
@@ -78,6 +96,9 @@ public sealed class TelegramProviderTests
         Assert.IsAssignableFrom<ITelegramBotClient>(handle.Client);
     }
 
+    /// <summary>
+    /// Verifies that recipient resolver prefers explicit recipient over default chat.
+    /// </summary>
     [Fact]
     public void Recipient_resolver_prefers_explicit_recipient_over_default_chat()
     {
@@ -89,6 +110,9 @@ public sealed class TelegramProviderTests
         Assert.Equal("@explicit_channel", resolved.Username);
     }
 
+    /// <summary>
+    /// Verifies that recipient resolver uses default chat when explicit recipient is missing.
+    /// </summary>
     [Fact]
     public void Recipient_resolver_uses_default_chat_when_explicit_recipient_is_missing()
     {
@@ -100,6 +124,9 @@ public sealed class TelegramProviderTests
         Assert.Equal(-1001234567890L, resolved.Identifier);
     }
 
+    /// <summary>
+    /// Verifies that recipient resolver rejects missing destination.
+    /// </summary>
     [Fact]
     public void Recipient_resolver_rejects_missing_destination()
     {
@@ -112,6 +139,10 @@ public sealed class TelegramProviderTests
         Assert.Equal("TELEGRAM_RECIPIENT_MISSING", exception.ErrorCode);
     }
 
+    /// <summary>
+    /// Verifies that sender sends text to explicit recipient and returns provider message id.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_sends_text_to_explicit_recipient_and_returns_provider_message_id()
     {
@@ -142,6 +173,10 @@ public sealed class TelegramProviderTests
             payload.RootElement.GetProperty("text").GetString());
     }
 
+    /// <summary>
+    /// Verifies that sender uses default chat id when envelope has no recipient.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_uses_default_chat_id_when_envelope_has_no_recipient()
     {
@@ -164,6 +199,10 @@ public sealed class TelegramProviderTests
             payload.RootElement.GetProperty("chat_id").GetInt64());
     }
 
+    /// <summary>
+    /// Verifies that sender returns permanent failure without calling api when recipient is missing.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_returns_permanent_failure_without_calling_api_when_recipient_is_missing()
     {
@@ -185,6 +224,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(0, requestCount);
     }
 
+    /// <summary>
+    /// Verifies that sender maps rate limit and preserves retry after.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_maps_rate_limit_and_preserves_retry_after()
     {
@@ -208,6 +251,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(TimeSpan.FromSeconds(17), result.Error?.RetryAfter);
     }
 
+    /// <summary>
+    /// Verifies that sender maps invalid chat to permanent failure.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_maps_invalid_chat_to_permanent_failure()
     {
@@ -230,6 +277,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(NotificationErrorKind.Permanent, result.Error?.Kind);
     }
 
+    /// <summary>
+    /// Verifies that sender maps transport timeout to transient failure.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_maps_transport_timeout_to_transient_failure()
     {
@@ -246,6 +297,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(NotificationErrorKind.Transient, result.Error?.Kind);
     }
 
+    /// <summary>
+    /// Verifies that sender maps telegram server errors to transient failure.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_maps_telegram_server_errors_to_transient_failure()
     {
@@ -268,6 +323,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(NotificationErrorKind.Transient, result.Error?.Kind);
     }
 
+    /// <summary>
+    /// Verifies that sender propagates caller cancellation.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Sender_propagates_caller_cancellation()
     {
@@ -284,6 +343,9 @@ public sealed class TelegramProviderTests
             () => sender.SendAsync(CreateEnvelope(), cancellation.Token));
     }
 
+    /// <summary>
+    /// Verifies that http client factory applies the configured request timeout.
+    /// </summary>
     [Fact]
     public void Http_client_factory_applies_the_configured_request_timeout()
     {
@@ -296,6 +358,10 @@ public sealed class TelegramProviderTests
         Assert.Equal(timeout, httpClient.Timeout);
     }
 
+    /// <summary>
+    /// Verifies that http client does not follow redirects that could forward notification content.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Http_client_does_not_follow_redirects_that_could_forward_notification_content()
     {
@@ -324,6 +390,10 @@ public sealed class TelegramProviderTests
         }
     }
 
+    /// <summary>
+    /// Verifies that http client factory uses direct connection without proxy.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Http_client_factory_uses_direct_connection_without_proxy()
     {
@@ -355,6 +425,10 @@ public sealed class TelegramProviderTests
         }
     }
 
+    /// <summary>
+    /// Verifies that http client factory supports authenticated http proxy.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Http_client_factory_supports_authenticated_http_proxy()
     {
@@ -426,6 +500,10 @@ public sealed class TelegramProviderTests
         }
     }
 
+    /// <summary>
+    /// Verifies that http client factory supports authenticated socks5 and remote dns.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Http_client_factory_supports_authenticated_socks5_and_remote_dns()
     {
@@ -515,6 +593,12 @@ public sealed class TelegramProviderTests
         }
     }
 
+    /// <summary>
+    /// Builds a sender with a supplied fake bot client and optional default chat.
+    /// </summary>
+    /// <param name="client">Configured bot client used for delivery.</param>
+    /// <param name="defaultChatId">Optional default Telegram destination for the test sender.</param>
+    /// <returns>A sender configured with test dependencies.</returns>
     private static TelegramSender CreateSender(
         ITelegramBotClient client,
         string? defaultChatId)
@@ -532,6 +616,11 @@ public sealed class TelegramProviderTests
             NullLogger<TelegramSender>.Instance);
     }
 
+    /// <summary>
+    /// Creates a bot client using the supplied test HTTP transport and disabled retry.
+    /// </summary>
+    /// <param name="httpClient">HTTP transport associated with the client.</param>
+    /// <returns>The configured test bot client.</returns>
     private static ITelegramBotClient CreateBotClient(HttpClient httpClient)
     {
         var options = new TelegramBotClientOptions(ValidBotToken)
@@ -543,11 +632,19 @@ public sealed class TelegramProviderTests
         return new TelegramBotClient(options, httpClient);
     }
 
+    /// <summary>
+    /// Builds the dedicated HTTP client with the default test options.
+    /// </summary>
+    /// <returns>A disposable HTTP client.</returns>
     private static HttpClient CreateHttpClient()
     {
         return new TelegramHttpClientFactory().CreateHttpClient(CreateOptions());
     }
 
+    /// <summary>
+    /// Creates Telegram options using a synthetic token and five-second timeout.
+    /// </summary>
+    /// <returns>The test configuration.</returns>
     private static TelegramOptions CreateOptions()
     {
         return new TelegramOptions
@@ -557,6 +654,12 @@ public sealed class TelegramProviderTests
         };
     }
 
+    /// <summary>
+    /// Creates a valid Telegram envelope with optional explicit recipient and test text.
+    /// </summary>
+    /// <param name="recipient">Optional explicit recipient; null permits provider default routing.</param>
+    /// <param name="text">Plain-text content of the notification.</param>
+    /// <returns>The notification envelope for provider tests.</returns>
     private static NotificationEnvelope CreateEnvelope(
         string? recipient = null,
         string text = "Provider test message.")
@@ -573,6 +676,10 @@ public sealed class TelegramProviderTests
             DateTimeOffset.UtcNow);
     }
 
+    /// <summary>
+    /// Creates a synthetic HTTP 200 response with a Telegram success payload.
+    /// </summary>
+    /// <returns>An HTTP response owned by the test consumer.</returns>
     private static HttpResponseMessage TelegramSuccessResponse()
     {
         return new HttpResponseMessage(HttpStatusCode.OK)
@@ -584,6 +691,17 @@ public sealed class TelegramProviderTests
         };
     }
 
+    /// <summary>
+    /// Reads HTTP headers from a loopback connection until the terminating empty line.
+    /// </summary>
+    /// <remarks>
+    /// Enforces a 16384-character test safety limit.
+    /// </remarks>
+    /// <param name="stream">Open stream used for protocol I/O.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task yielding the complete header text.</returns>
+    /// <exception cref="EndOfStreamException">The peer closes before the headers complete.</exception>
+    /// <exception cref="InvalidDataException">The test header limit is exceeded.</exception>
     private static async Task<string> ReadHttpHeadersAsync(
         Stream stream,
         CancellationToken cancellationToken = default)
@@ -611,6 +729,14 @@ public sealed class TelegramProviderTests
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Writes a minimal HTTP/1.1 response with a UTF-8 body and connection-close header.
+    /// </summary>
+    /// <param name="stream">Open stream used for protocol I/O.</param>
+    /// <param name="status">HTTP status line suffix, such as 200 OK.</param>
+    /// <param name="body">Text body of the synthetic HTTP response.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
     private static async Task WriteHttpResponseAsync(
         Stream stream,
         string status,
@@ -628,10 +754,20 @@ public sealed class TelegramProviderTests
         await stream.WriteAsync(bodyBytes.AsMemory(), cancellationToken);
     }
 
+    /// <summary>
+    /// Routes outgoing HTTP requests to a test-supplied delegate without real API access.
+    /// </summary>
+    /// <param name="send">Delegate returning a synthetic HTTP response.</param>
     private sealed class StubHttpMessageHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
         : HttpMessageHandler
     {
+        /// <summary>
+        /// Invokes the configured test response delegate.
+        /// </summary>
+        /// <param name="request">Outgoing HTTP request intercepted by the test handler.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding the synthetic HTTP response.</returns>
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)

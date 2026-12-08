@@ -14,10 +14,20 @@ using Xunit;
 
 namespace Toptec.Notifications.IntegrationTests;
 
+/// <summary>
+/// Exercises hosted worker startup, delivery, retry, shutdown and failure isolation.
+/// </summary>
+/// <remarks>
+/// SQL Server cases use isolated temporary databases and fake senders; no production Telegram requests are made.
+/// </remarks>
 public sealed class HostingIntegrationTests
 {
     private const string Unreachable = "Server=127.0.0.1,1;Database=Notifications;User ID=test;Password=test;Connect Timeout=1;TrustServerCertificate=true";
 
+    /// <summary>
+    /// Verifies that disabled worker does not connect and registration is idempotent.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Disabled_worker_does_not_connect_and_registration_is_idempotent()
     {
@@ -33,6 +43,10 @@ public sealed class HostingIntegrationTests
         Assert.NotNull(provider.GetRequiredService<INotificationPublisher>());
     }
 
+    /// <summary>
+    /// Verifies that invalid worker configuration does not fault hosted service.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Invalid_worker_configuration_does_not_fault_hosted_service()
     {
@@ -47,6 +61,10 @@ public sealed class HostingIntegrationTests
         await hosted.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// Verifies that worker delivers queued notification without migrating.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Worker_delivers_queued_notification_without_migrating()
     {
@@ -89,6 +107,10 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Verifies that missing schema stops worker without creating tables.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Missing_schema_stops_worker_without_creating_tables()
     {
@@ -109,6 +131,10 @@ public sealed class HostingIntegrationTests
         await hosted.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// Verifies that unreachable database retries without faulting worker.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [Fact]
     public async Task Unreachable_database_retries_without_faulting_worker()
     {
@@ -130,6 +156,10 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Verifies that worker schedules transient retry and deadletters unconfigured channel.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Worker_schedules_transient_retry_and_deadletters_unconfigured_channel()
     {
@@ -177,6 +207,10 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Verifies that shutdown persists provider acknowledgement received during cancellation.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Shutdown_persists_provider_acknowledgement_received_during_cancellation()
     {
@@ -214,10 +248,25 @@ public sealed class HostingIntegrationTests
         Assert.Equal("ack-at-shutdown", row.ProviderMessageId);
     }
 
+    /// <summary>
+    /// Simulates a provider acknowledgment racing with graceful worker cancellation.
+    /// </summary>
     private sealed class AcknowledgeOnCancellationSender : INotificationChannelSender
     {
+        /// <summary>
+        /// Gets the completion signal set when dispatch begins.
+        /// </summary>
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>
+        /// Gets the simulated Telegram channel.
+        /// </summary>
         public NotificationChannel Channel => NotificationChannel.Telegram;
+        /// <summary>
+        /// Waits for cancellation and then simulates an acknowledged send.
+        /// </summary>
+        /// <param name="notification">Validated notification envelope to dispatch.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding a successful delivery result.</returns>
         public async Task<NotificationDeliveryResult> SendAsync(NotificationEnvelope notification, CancellationToken cancellationToken = default)
         {
             Started.TrySetResult();
@@ -233,6 +282,10 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Verifies that wrapped sql error retries processing cycle.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Wrapped_sql_error_retries_processing_cycle()
     {
@@ -268,10 +321,24 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Simulates one SQL failure wrapped by another exception, followed by recovery.
+    /// </summary>
+    /// <param name="sqlError">Real SQL exception captured from the test database.</param>
     private sealed class WrappedErrorStore(Microsoft.Data.SqlClient.SqlException sqlError) : INotificationOutboxStore
     {
         private int _calls;
+        /// <summary>
+        /// Gets the completion signal indicating the next claim attempt succeeded.
+        /// </summary>
         public TaskCompletionSource Recovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>
+        /// Throws a wrapped SQL error on the first call and signals recovery on the next.
+        /// </summary>
+        /// <param name="batchSize">Maximum number of messages to claim in this operation.</param>
+        /// <param name="leaseDuration">Positive claim duration used to calculate the expiration.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding an empty batch after recovery.</returns>
         public Task<IReadOnlyList<ClaimedNotification>> ClaimAsync(int batchSize, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
         {
             if (Interlocked.Increment(ref _calls) == 1)
@@ -281,11 +348,43 @@ public sealed class HostingIntegrationTests
             Recovered.TrySetResult();
             return Task.FromResult<IReadOnlyList<ClaimedNotification>>([]);
         }
+        /// <summary>
+        /// Rejects an unexpected Sent transition in this claim-only test double.
+        /// </summary>
+        /// <param name="notificationId">Nonempty identifier of the persisted notification.</param>
+        /// <param name="lockToken">Nonempty token identifying ownership of the current claim.</param>
+        /// <param name="providerMessageId">Optional nonblank provider-assigned message identifier.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>No result; the method always throws.</returns>
+        /// <exception cref="NotSupportedException">The test double does not implement state transitions.</exception>
         public Task<bool> MarkSentAsync(Guid notificationId, Guid lockToken, string? providerMessageId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an unexpected retry transition in this claim-only test double.
+        /// </summary>
+        /// <param name="notificationId">Nonempty identifier of the persisted notification.</param>
+        /// <param name="lockToken">Nonempty token identifying ownership of the current claim.</param>
+        /// <param name="error">Provider-independent failure classification.</param>
+        /// <param name="nextAttemptAt">Nondefault time at which the message becomes eligible for retry.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>No result; the method always throws.</returns>
+        /// <exception cref="NotSupportedException">The test double does not implement state transitions.</exception>
         public Task<bool> ScheduleRetryAsync(Guid notificationId, Guid lockToken, NotificationErrorClassification error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an unexpected dead-letter transition in this claim-only test double.
+        /// </summary>
+        /// <param name="notificationId">Nonempty identifier of the persisted notification.</param>
+        /// <param name="lockToken">Nonempty token identifying ownership of the current claim.</param>
+        /// <param name="error">Provider-independent failure classification.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>No result; the method always throws.</returns>
+        /// <exception cref="NotSupportedException">The test double does not implement state transitions.</exception>
         public Task<bool> MoveToDeadLetterAsync(Guid notificationId, Guid lockToken, NotificationErrorClassification error, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
+    /// <summary>
+    /// Verifies that worker only claims its own source system.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Worker_only_claims_its_own_source_system()
     {
@@ -344,6 +443,10 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Verifies that broken sender and oversized metadata do not stop processing other messages.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Broken_sender_and_oversized_metadata_do_not_stop_processing_other_messages()
     {
@@ -402,9 +505,21 @@ public sealed class HostingIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Simulates an exception, oversized error metadata, oversized success metadata and a normal successful send based on the idempotency key.
+    /// </summary>
     private sealed class BrokenSender : INotificationChannelSender
     {
+        /// <summary>
+        /// Gets the simulated Telegram channel.
+        /// </summary>
         public NotificationChannel Channel => NotificationChannel.Telegram;
+        /// <summary>
+        /// Returns or throws the outcome selected by the test notification's key.
+        /// </summary>
+        /// <param name="notification">Validated notification envelope to dispatch.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding the simulated provider outcome unless the test case throws.</returns>
         public Task<NotificationDeliveryResult> SendAsync(NotificationEnvelope notification, CancellationToken cancellationToken = default)
             => notification.IdempotencyKey.Value switch
             {
@@ -415,16 +530,40 @@ public sealed class HostingIntegrationTests
             };
     }
 
+    /// <summary>
+    /// Simulates a transient Telegram failure with a provider-requested five-minute retry delay.
+    /// </summary>
     private sealed class TransientSender : INotificationChannelSender
     {
+        /// <summary>
+        /// Gets the simulated Telegram channel.
+        /// </summary>
         public NotificationChannel Channel => NotificationChannel.Telegram;
+        /// <summary>
+        /// Returns a transient delivery failure without external I/O.
+        /// </summary>
+        /// <param name="notification">Validated notification envelope to dispatch.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding the configured transient failure.</returns>
         public Task<NotificationDeliveryResult> SendAsync(NotificationEnvelope notification, CancellationToken cancellationToken = default)
             => Task.FromResult(NotificationDeliveryResult.Failure(new("TEST_TRANSIENT", NotificationErrorKind.Transient, TimeSpan.FromMinutes(5))));
     }
 
+    /// <summary>
+    /// Simulates successful delivery without external I/O.
+    /// </summary>
     private sealed class FakeSender : INotificationChannelSender
     {
+        /// <summary>
+        /// Gets the simulated Telegram channel.
+        /// </summary>
         public NotificationChannel Channel => NotificationChannel.Telegram;
+        /// <summary>
+        /// Returns a successful delivery with a deterministic test identifier.
+        /// </summary>
+        /// <param name="notification">Validated notification envelope to dispatch.</param>
+        /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+        /// <returns>A task yielding a successful result.</returns>
         public Task<NotificationDeliveryResult> SendAsync(NotificationEnvelope notification, CancellationToken cancellationToken = default)
             => Task.FromResult(NotificationDeliveryResult.Success("fake-id"));
     }

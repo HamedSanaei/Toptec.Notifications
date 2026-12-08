@@ -15,6 +15,16 @@ using Toptec.Notifications.Infrastructure.Telegram;
 
 namespace Toptec.Notifications.Hosting.BackgroundProcessing;
 
+/// <summary>
+/// Runs the source-scoped outbox polling and delivery loop inside the consuming host.
+/// </summary>
+/// <remarks>
+/// Probes the schema without migrating, isolates startup and processing failures, and uses separate scopes for concurrent deliveries. Delivery is at-least-once; process failure after external acknowledgement can cause duplicate delivery.
+/// </remarks>
+/// <param name="scopes">Factory for independent claim and delivery scopes.</param>
+/// <param name="sdk">Publisher configuration used for source identity and schema probe.</param>
+/// <param name="options">Worker polling, concurrency, lease and retry configuration.</param>
+/// <param name="logger">Optional structured logger.</param>
 internal sealed class NotificationWorker(
     IServiceScopeFactory scopes,
     NotificationsOptions sdk,
@@ -23,6 +33,14 @@ internal sealed class NotificationWorker(
 {
     private readonly ILogger<NotificationWorker> _log = logger ?? NullLogger<NotificationWorker>.Instance;
 
+    /// <summary>
+    /// Validates settings, probes SQL Server and processes eligible messages until shutdown.
+    /// </summary>
+    /// <remarks>
+    /// Disabled or incompatible configuration exits without stopping the host. SQL errors are retried except missing schema or columns; unexpected worker errors stop the worker and are logged without raw exception messages.
+    /// </remarks>
+    /// <param name="stoppingToken">Host shutdown token used to stop processing cooperatively.</param>
+    /// <returns>A task representing the lifetime of the processing loop.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
@@ -107,6 +125,11 @@ internal sealed class NotificationWorker(
         }
     }
 
+    /// <summary>
+    /// Traverses the inner-exception chain to find an underlying SQL Server failure.
+    /// </summary>
+    /// <param name="exception">Exception to inspect or classify without exposing its message.</param>
+    /// <returns>The first SqlException found, or null.</returns>
     private static SqlException? FindSqlException(Exception exception)
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)
@@ -120,6 +143,14 @@ internal sealed class NotificationWorker(
         return null;
     }
 
+    /// <summary>
+    /// Claims bounded waves of messages and processes each wave concurrently.
+    /// </summary>
+    /// <remarks>
+    /// Never claim more than the available concurrency capacity. The claim scope and each delivery scope are independent.
+    /// </remarks>
+    /// <param name="stoppingToken">Host shutdown token used to stop processing cooperatively.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
     private async Task ProcessBatchAsync(CancellationToken stoppingToken)
     {
         // Claim only as many rows as can begin immediately; avoid leases expiring in a local queue.
@@ -142,6 +173,16 @@ internal sealed class NotificationWorker(
         }
     }
 
+    /// <summary>
+    /// Dispatches a claimed envelope and persists its terminal or retry state under the active lease.
+    /// </summary>
+    /// <remarks>
+    /// Uses a monotonic remaining lease budget. Caller shutdown cancels delivery, but an acknowledged result can be recorded until lease expiry. Unexpected sender failures become classified retryable failures. Oversized provider metadata is sanitized before storage.
+    /// </remarks>
+    /// <param name="message">Claimed notification with its current attempt count and fencing token.</param>
+    /// <param name="claimStarted">Monotonic Stopwatch timestamp captured immediately before claiming the batch.</param>
+    /// <param name="stoppingToken">Host shutdown token used to stop processing cooperatively.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
     private async Task ProcessOneAsync(ClaimedNotification message, long claimStarted, CancellationToken stoppingToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -242,6 +283,10 @@ internal sealed class NotificationWorker(
         }
     }
 
+    /// <summary>
+    /// Emits a structured warning when a fenced state update no longer owns the message.
+    /// </summary>
+    /// <param name="id">Nonempty notification identifier; when optional, null requests generation.</param>
     private void LogClaimLost(Guid id)
     {
         _log.LogWarning(new EventId(1402, "NotificationClaimLost"), "Notification {NotificationId} claim no longer owned.", id);

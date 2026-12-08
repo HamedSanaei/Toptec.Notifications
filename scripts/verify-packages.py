@@ -19,6 +19,16 @@ for suffix, dependencies in expected.items():
     with zipfile.ZipFile(path) as archive:
         for tfm in ("net8.0", "net10.0"):
             assert f"lib/{tfm}/{prefix}{suffix}.dll" in archive.namelist(), path
+            documentation_path = f"lib/{tfm}/{prefix}{suffix}.xml"
+            assert documentation_path in archive.namelist(), (path, documentation_path)
+            documentation = ET.fromstring(archive.read(documentation_path))
+            assert documentation.findtext("./assembly/name") == f"{prefix}{suffix}", documentation_path
+            members = documentation.findall("./members/member")
+            assert members, (path, "missing XML documentation members")
+            assert all(member.find("summary") is not None or member.find("inheritdoc") is not None
+                       for member in members), (path, "undocumented XML member")
+            assert any(member.find("example") is not None for member in members), (path, "missing examples")
+            print(f"{prefix}{suffix} ({tfm}): {len(members)} documented members")
         nuspec = ET.fromstring(archive.read(f"{prefix}{suffix}.nuspec"))
         assert nuspec.findtext(".//{*}version") == "0.1.0", path
         groups = nuspec.findall(".//{*}group")
@@ -30,4 +40,4 @@ for suffix, dependencies in expected.items():
             for dep in group.findall("{*}dependency"):
                 if dep.attrib["id"].startswith(prefix):
                     assert dep.attrib["version"] in ("0.1.0", "[0.1.0]"), dep.attrib
-print("Verified 5 packages, target assemblies and internal dependency metadata.")
+print("Verified 5 packages, target assemblies, XML documentation and internal dependency metadata.")

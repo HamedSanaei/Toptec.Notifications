@@ -7,8 +7,14 @@ using Xunit;
 
 namespace Toptec.Notifications.UnitTests;
 
+/// <summary>
+/// Verifies deterministic payload serialization, metadata checks and rejection of unsupported or malformed payloads.
+/// </summary>
 public sealed class NotificationPayloadSerializerTests
 {
+    /// <summary>
+    /// Verifies that serialize is deterministic and deserializes the complete payload.
+    /// </summary>
     [Fact]
     public void Serialize_is_deterministic_and_deserializes_the_complete_payload()
     {
@@ -36,6 +42,9 @@ public sealed class NotificationPayloadSerializerTests
         Assert.Equal("Sale created.", Assert.IsType<TextContent>(content).Text);
     }
 
+    /// <summary>
+    /// Verifies that deserialize rejects a payload version mismatch.
+    /// </summary>
     [Fact]
     public void Deserialize_rejects_a_payload_version_mismatch()
     {
@@ -50,6 +59,9 @@ public sealed class NotificationPayloadSerializerTests
                 expectedCorrelationId: null));
     }
 
+    /// <summary>
+    /// Verifies that deserialize rejects a matching but unsupported payload version.
+    /// </summary>
     [Fact]
     public void Deserialize_rejects_a_matching_but_unsupported_payload_version()
     {
@@ -65,6 +77,9 @@ public sealed class NotificationPayloadSerializerTests
                 expectedCorrelationId: null));
     }
 
+    /// <summary>
+    /// Verifies that deserialize rejects metadata that differs from indexed columns.
+    /// </summary>
     [Fact]
     public void Deserialize_rejects_metadata_that_differs_from_indexed_columns()
     {
@@ -79,6 +94,9 @@ public sealed class NotificationPayloadSerializerTests
                 expectedCorrelationId: null));
     }
 
+    /// <summary>
+    /// Verifies that deserialize rejects malformed json.
+    /// </summary>
     [Fact]
     public void Deserialize_rejects_malformed_json()
     {
@@ -90,6 +108,9 @@ public sealed class NotificationPayloadSerializerTests
                 expectedCorrelationId: null));
     }
 
+    /// <summary>
+    /// Verifies that restore preserves the persisted payload version.
+    /// </summary>
     [Fact]
     public void Restore_preserves_the_persisted_payload_version()
     {
@@ -110,6 +131,10 @@ public sealed class NotificationPayloadSerializerTests
             NotificationPayloadSerializer.Serialize(envelope));
     }
 
+    /// <summary>
+    /// Builds a deterministic envelope for payload serialization tests.
+    /// </summary>
+    /// <returns>The test envelope.</returns>
     private static NotificationEnvelope CreateEnvelope()
     {
         return NotificationEnvelope.Create(

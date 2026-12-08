@@ -4,12 +4,19 @@ using Microsoft.EntityFrameworkCore.Design;
 namespace Toptec.Notifications.Infrastructure.Persistence;
 
 /// <summary>
-/// Design-time factory used only by EF Core migration tooling.
-/// It never opens a database connection.
+/// Provides a design-time context for EF migration tooling.
 /// </summary>
+/// <remarks>
+/// The placeholder LocalDB connection is used to configure SQL Server and is not opened by this factory. Do not use it as runtime configuration.
+/// </remarks>
 public sealed class NotificationsDbContextFactory
     : IDesignTimeDbContextFactory<NotificationsDbContext>
 {
+    /// <summary>
+    /// Constructs the design-time SQL Server context and migration history configuration.
+    /// </summary>
+    /// <param name="args">Command-line arguments supplied by EF; currently ignored.</param>
+    /// <returns>A new context owned by the tooling.</returns>
     public NotificationsDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<NotificationsDbContext>()

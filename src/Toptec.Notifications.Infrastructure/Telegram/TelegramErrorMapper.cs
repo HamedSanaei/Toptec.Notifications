@@ -7,10 +7,27 @@ using Toptec.Notifications.Application.Models;
 namespace Toptec.Notifications.Infrastructure.Telegram;
 
 /// <summary>
-/// Maps Telegram and transport failures to safe, provider-independent error metadata.
+/// Converts Telegram API and transport failures to safe classifications.
 /// </summary>
+/// <remarks>
+/// 429 preserves positive RetryAfter; 408 and 5xx are transient; other 4xx are permanent. Network, timeout and unknown failures are transient. Raw exception text is not copied.
+/// </remarks>
 public sealed class TelegramErrorMapper : INotificationErrorClassifier
 {
+    /// <summary>
+    /// Inspects aggregate and nested exceptions to determine a stable provider error code and retry kind.
+    /// </summary>
+    /// <remarks>
+    /// Caller cancellation is handled by the sender before classification. No raw exception message is included.
+    /// </remarks>
+    /// <param name="exception">Exception to inspect or classify without exposing its message.</param>
+    /// <returns>Provider-independent failure metadata.</returns>
+    /// <exception cref="ArgumentNullException">The exception is null.</exception>
+    /// <example>
+    /// <code>
+    /// var error = mapper.Classify(new TimeoutException());
+    /// </code>
+    /// </example>
     public NotificationErrorClassification Classify(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
@@ -64,6 +81,11 @@ public sealed class TelegramErrorMapper : INotificationErrorClassifier
             NotificationErrorKind.Transient);
     }
 
+    /// <summary>
+    /// Classifies a Telegram API response using its numeric error code and retry metadata.
+    /// </summary>
+    /// <param name="exception">Exception to inspect or classify without exposing its message.</param>
+    /// <returns>The mapped transient or permanent failure.</returns>
     private static NotificationErrorClassification ClassifyApiError(
         ApiRequestException exception)
     {

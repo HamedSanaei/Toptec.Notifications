@@ -4,10 +4,27 @@ using System.Net.Sockets;
 namespace Toptec.Notifications.Infrastructure.Telegram;
 
 /// <summary>
-/// Creates a dedicated HTTP transport for Telegram without changing host-wide clients.
+/// Creates a dedicated Telegram HTTP client supporting direct, HTTP proxy and SOCKS5 connections.
 /// </summary>
+/// <remarks>
+/// Disables automatic redirects and host-wide proxy inheritance for direct connections. Uses normal TLS validation, configured connection/request timeouts and pooled connections with a five-minute lifetime.
+/// </remarks>
 public sealed class TelegramHttpClientFactory
 {
+    /// <summary>
+    /// Validates settings and builds an HTTP client with the selected proxy transport.
+    /// </summary>
+    /// <remarks>
+    /// The caller owns the client. SOCKS5 resolves domain destinations remotely; credentials are copied for the connection callback. No connection is opened at creation.
+    /// </remarks>
+    /// <param name="options">Configuration options for this component.</param>
+    /// <returns>An HttpClient owning its SocketsHttpHandler.</returns>
+    /// <exception cref="ArgumentException">Configuration is invalid.</exception>
+    /// <example>
+    /// <code>
+    /// using var client = new TelegramHttpClientFactory().CreateHttpClient(options);
+    /// </code>
+    /// </example>
     public HttpClient CreateHttpClient(TelegramOptions options)
     {
         TelegramOptionsValidator.Validate(options);
@@ -62,6 +79,11 @@ public sealed class TelegramHttpClientFactory
         };
     }
 
+    /// <summary>
+    /// Builds an HTTP proxy URI with optional credentials kept separate from the URI.
+    /// </summary>
+    /// <param name="options">Validated HTTP proxy endpoint and optional credentials.</param>
+    /// <returns>A WebProxy configured for the supplied endpoint.</returns>
     private static IWebProxy CreateHttpProxy(TelegramProxyOptions options)
     {
         var address = new UriBuilder(
@@ -78,12 +100,31 @@ public sealed class TelegramHttpClientFactory
     }
 }
 
+/// <summary>
+/// Implements SOCKS5 TCP negotiation for the dedicated Telegram HTTP handler.
+/// </summary>
+/// <remarks>
+/// Supports no-authentication and username/password authentication, IPv4, IPv6 and remote DNS. SOCKS5 authentication itself is not encrypted; use a trusted proxy network.
+/// </remarks>
 internal static class Socks5Connector
 {
     private const byte SocksVersion = 5;
     private const byte NoAuthentication = 0;
     private const byte UsernamePasswordAuthentication = 2;
 
+    /// <summary>
+    /// Connects to the proxy and establishes a tunnel to the requested destination.
+    /// </summary>
+    /// <remarks>
+    /// Disposes the socket on negotiation failure; the returned network stream owns the connection lifetime.
+    /// </remarks>
+    /// <param name="destination">DNS endpoint to connect to through the SOCKS5 proxy.</param>
+    /// <param name="proxy">Dedicated proxy endpoint, protocol and optional credentials.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task-like value yielding the connected stream for the HTTP handler.</returns>
+    /// <exception cref="IOException">The proxy negotiation fails.</exception>
+    /// <exception cref="SocketException">The TCP connection fails.</exception>
+    /// <exception cref="OperationCanceledException">The operation is canceled.</exception>
     public static async ValueTask<Stream> ConnectAsync(
         DnsEndPoint destination,
         TelegramProxyOptions proxy,
@@ -111,6 +152,17 @@ internal static class Socks5Connector
         }
     }
 
+    /// <summary>
+    /// Negotiates SOCKS5 version and an offered authentication method, then authenticates if requested.
+    /// </summary>
+    /// <remarks>
+    /// Credentials must fit the protocol's one-byte UTF-8 length fields. Do not log the authentication payload.
+    /// </remarks>
+    /// <param name="stream">Open stream used for protocol I/O.</param>
+    /// <param name="proxy">Dedicated proxy endpoint, protocol and optional credentials.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
+    /// <exception cref="IOException">The proxy selects an unsupported method or rejects authentication.</exception>
     private static async Task NegotiateAuthenticationAsync(
         Stream stream,
         TelegramProxyOptions proxy,
@@ -160,6 +212,17 @@ internal static class Socks5Connector
         }
     }
 
+    /// <summary>
+    /// Sends a SOCKS5 CONNECT request and consumes the complete bound-address reply.
+    /// </summary>
+    /// <remarks>
+    /// Supports IPv4, IPv6 and IDN-converted hostnames. Validates reply version, status and reserved byte.
+    /// </remarks>
+    /// <param name="stream">Open stream used for protocol I/O.</param>
+    /// <param name="destination">DNS endpoint to connect to through the SOCKS5 proxy.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task that completes when the operation finishes.</returns>
+    /// <exception cref="IOException">The proxy returns an invalid response or refuses the destination.</exception>
     private static async Task ConnectToDestinationAsync(
         Stream stream,
         DnsEndPoint destination,
@@ -224,6 +287,12 @@ internal static class Socks5Connector
         await stream.ReadExactlyAsync(boundAddressAndPort.AsMemory(), cancellationToken);
     }
 
+    /// <summary>
+    /// Reads the one-byte length of a SOCKS5 domain-address response.
+    /// </summary>
+    /// <param name="stream">Open stream used for protocol I/O.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task yielding the unsigned domain length.</returns>
     private static async Task<int> ReadDomainLengthAsync(
         Stream stream,
         CancellationToken cancellationToken)

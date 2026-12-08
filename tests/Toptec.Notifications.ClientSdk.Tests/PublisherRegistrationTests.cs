@@ -7,8 +7,14 @@ using Xunit;
 
 namespace Toptec.Notifications.ClientSdk.Tests;
 
+/// <summary>
+/// Verifies ClientSdk registration, duplicate protection and local option validation without database access.
+/// </summary>
 public sealed class PublisherRegistrationTests
 {
+    /// <summary>
+    /// Verifies that addToptecNotifications registers the publisher without opening a connection.
+    /// </summary>
     [Fact]
     public void AddToptecNotifications_registers_the_publisher_without_opening_a_connection()
     {
@@ -32,6 +38,9 @@ public sealed class PublisherRegistrationTests
             descriptor => descriptor.ServiceType == typeof(NotificationsOptions));
     }
 
+    /// <summary>
+    /// Verifies that addToptecNotifications rejects duplicate registration.
+    /// </summary>
     [Fact]
     public void AddToptecNotifications_rejects_duplicate_registration()
     {
@@ -53,6 +62,9 @@ public sealed class PublisherRegistrationTests
             }));
     }
 
+    /// <summary>
+    /// Verifies that addToptecNotifications requires source system and connection string.
+    /// </summary>
     [Fact]
     public void AddToptecNotifications_requires_source_system_and_connection_string()
     {
@@ -62,6 +74,9 @@ public sealed class PublisherRegistrationTests
             services.AddToptecNotifications(_ => { }));
     }
 
+    /// <summary>
+    /// Verifies that addToptecNotifications rejects a non positive enqueue timeout.
+    /// </summary>
     [Fact]
     public void AddToptecNotifications_rejects_a_non_positive_enqueue_timeout()
     {

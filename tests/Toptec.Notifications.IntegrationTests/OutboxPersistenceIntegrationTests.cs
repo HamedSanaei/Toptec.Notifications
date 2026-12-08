@@ -15,9 +15,16 @@ using Xunit;
 
 namespace Toptec.Notifications.IntegrationTests;
 
+/// <summary>
+/// Exercises migrations, idempotency, concurrent claims, corruption handling and fenced lifecycle transitions against SQL Server.
+/// </summary>
 public sealed class OutboxPersistenceIntegrationTests
 {
 
+    /// <summary>
+    /// Verifies that versioned migration script is idempotent.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Versioned_migration_script_is_idempotent()
     {
@@ -46,6 +53,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Equal(1, version);
     }
 
+    /// <summary>
+    /// Verifies that publisher enforces database idempotency and ignores ambient transactions.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Publisher_enforces_database_idempotency_and_ignores_ambient_transactions()
     {
@@ -84,6 +95,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Equal(1, await context.OutboxMessages.CountAsync());
     }
 
+    /// <summary>
+    /// Verifies that concurrent publish requests with the same idempotency key create one row.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Concurrent_publish_requests_with_the_same_idempotency_key_create_one_row()
     {
@@ -106,6 +121,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Equal(1, await context.OutboxMessages.CountAsync());
     }
 
+    /// <summary>
+    /// Verifies that atomic claims are exclusive and expired leases can be reclaimed.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Atomic_claims_are_exclusive_and_expired_leases_can_be_reclaimed()
     {
@@ -181,6 +200,10 @@ public sealed class OutboxPersistenceIntegrationTests
             reclaimedLease.LockToken));
     }
 
+    /// <summary>
+    /// Verifies that claim dead letters invalid payloads without blocking valid messages.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Claim_dead_letters_invalid_payloads_without_blocking_valid_messages()
     {
@@ -245,6 +268,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Null(unsupportedRow.LockedUntil);
     }
 
+    /// <summary>
+    /// Verifies that retry schedule and dead letter transitions require the current lock token.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Retry_schedule_and_dead_letter_transitions_require_the_current_lock_token()
     {
@@ -305,6 +332,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Null(persisted.NextAttemptAt);
     }
 
+    /// <summary>
+    /// Verifies that expired lease cannot finalize any state before reclaim.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Expired_lease_cannot_finalize_any_state_before_reclaim()
     {
@@ -327,6 +358,10 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.True(await store.MarkSentAsync(reclaimed.Envelope.Id, reclaimed.LockToken));
     }
 
+    /// <summary>
+    /// Verifies that outbox store rejects error codes that exceed the database column limit.
+    /// </summary>
+    /// <returns>A task that completes when the operation finishes.</returns>
     [SqlServerFact]
     public async Task Outbox_store_rejects_error_codes_that_exceed_the_database_column_limit()
     {
@@ -371,6 +406,11 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Null(persisted.NextAttemptAt);
     }
 
+    /// <summary>
+    /// Creates a publisher configured for the isolated integration-test database.
+    /// </summary>
+    /// <param name="connectionString">SQL Server connection string; do not expose credentials.</param>
+    /// <returns>A publisher using the fixed integration-test source.</returns>
     private static SqlNotificationPublisher CreatePublisher(string connectionString)
     {
         return new SqlNotificationPublisher(
@@ -382,6 +422,12 @@ public sealed class OutboxPersistenceIntegrationTests
             NullLogger<SqlNotificationPublisher>.Instance);
     }
 
+    /// <summary>
+    /// Creates a plain-text Telegram message with the supplied key and content.
+    /// </summary>
+    /// <param name="idempotencyKey">Stable business-event key within the source and channel.</param>
+    /// <param name="text">Plain-text content of the notification.</param>
+    /// <returns>The test notification request.</returns>
     private static NotificationMessage CreateMessage(string idempotencyKey, string text)
     {
         return new NotificationMessage

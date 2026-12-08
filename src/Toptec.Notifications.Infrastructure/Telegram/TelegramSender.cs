@@ -11,8 +11,11 @@ using Toptec.Notifications.Domain.Enums;
 namespace Toptec.Notifications.Infrastructure.Telegram;
 
 /// <summary>
-/// Sends text notifications through Telegram and returns channel-independent results.
+/// Sends one plain-text notification through Telegram and returns a provider-independent result.
 /// </summary>
+/// <remarks>
+/// Uses explicit or default routing, propagates caller cancellation, maps provider exceptions and logs safe metadata only. External acceptance does not guarantee exactly-once delivery.
+/// </remarks>
 public sealed class TelegramSender : INotificationChannelSender
 {
     private static readonly EventId DeliverySucceededEvent =
@@ -26,6 +29,17 @@ public sealed class TelegramSender : INotificationChannelSender
     private readonly INotificationErrorClassifier _errorMapper;
     private readonly ILogger<TelegramSender> _logger;
 
+    /// <summary>
+    /// Creates the sender with a bot client, destination resolver, classifier and optional logger.
+    /// </summary>
+    /// <remarks>
+    /// The client lifetime belongs to the transport handle or caller.
+    /// </remarks>
+    /// <param name="client">Configured Telegram.Bot client.</param>
+    /// <param name="recipientResolver">Resolver for explicit and default chat destinations.</param>
+    /// <param name="errorMapper">Provider-independent exception classifier.</param>
+    /// <param name="logger">Optional structured logger.</param>
+    /// <exception cref="ArgumentNullException">A required dependency is null.</exception>
     public TelegramSender(
         ITelegramBotClient client,
         TelegramRecipientResolver recipientResolver,
@@ -42,8 +56,28 @@ public sealed class TelegramSender : INotificationChannelSender
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<TelegramSender>.Instance;
     }
 
+    /// <summary>
+    /// Gets the single logical channel supported by this sender: Telegram.
+    /// </summary>
     public NotificationChannel Channel => NotificationChannel.Telegram;
 
+    /// <summary>
+    /// Attempts one Telegram text delivery and maps the outcome to a success or classified failure.
+    /// </summary>
+    /// <remarks>
+    /// Unsupported content and invalid destinations are permanent failures. No application-level retry occurs here. Caller cancellation is rethrown, while provider timeout and network errors are classified.
+    /// </remarks>
+    /// <param name="notification">Validated notification envelope to dispatch.</param>
+    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
+    /// <returns>A task yielding the delivery result; on success the provider message ID is formatted invariantly.</returns>
+    /// <exception cref="ArgumentNullException">The envelope is null.</exception>
+    /// <exception cref="ArgumentException">The envelope belongs to a different channel.</exception>
+    /// <exception cref="OperationCanceledException">The caller cancels the send.</exception>
+    /// <example>
+    /// <code>
+    /// var result = await sender.SendAsync(envelope, cancellationToken);
+    /// </code>
+    /// </example>
     public async Task<NotificationDeliveryResult> SendAsync(
         NotificationEnvelope notification,
         CancellationToken cancellationToken = default)

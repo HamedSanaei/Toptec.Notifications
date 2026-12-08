@@ -6,13 +6,28 @@ using Telegram.Bot.Types;
 namespace Toptec.Notifications.Infrastructure.Telegram;
 
 /// <summary>
-/// Validates Telegram configuration without including secret values in exceptions.
+/// Validates Telegram and proxy options while keeping secret values out of validation messages.
 /// </summary>
 public static class TelegramOptionsValidator
 {
     private static readonly TimeSpan MaximumRequestTimeout =
         TimeSpan.FromMilliseconds(int.MaxValue);
 
+    /// <summary>
+    /// Checks token format, request timeout, default destination and proxy settings without network I/O.
+    /// </summary>
+    /// <remarks>
+    /// A syntactically valid token or chat identifier is not evidence that the bot exists or has access.
+    /// </remarks>
+    /// <param name="options">Configuration options for this component.</param>
+    /// <exception cref="ArgumentNullException">Options or proxy settings are null.</exception>
+    /// <exception cref="ArgumentException">The token, destination or proxy settings are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A timeout, port or credential length is outside supported bounds.</exception>
+    /// <example>
+    /// <code>
+    /// TelegramOptionsValidator.Validate(options);
+    /// </code>
+    /// </example>
     public static void Validate(TelegramOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -73,6 +88,13 @@ public static class TelegramOptionsValidator
         ValidateProxy(options.Proxy);
     }
 
+    /// <summary>
+    /// Checks supported proxy type, endpoint and paired credential constraints.
+    /// </summary>
+    /// <remarks>
+    /// None requires all proxy fields to be unset. SOCKS5 credentials must fit 255 UTF-8 bytes.
+    /// </remarks>
+    /// <param name="proxy">Dedicated proxy endpoint, protocol and optional credentials.</param>
     private static void ValidateProxy(TelegramProxyOptions proxy)
     {
         ArgumentNullException.ThrowIfNull(proxy);

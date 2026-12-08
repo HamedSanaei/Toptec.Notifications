@@ -102,14 +102,16 @@
 - تکمیل GitHub Actions و GitLab CI برای Restore، Build، Test، Pack و تولید SQL Artifact.
 
 ### معیارهای پذیرش
-- [ ] Hosting یک Class Library باشد و Worker/CLI مستقل ایجاد نشود.
-- [ ] فقط ClientSdk و Hosting ورودی رسمی مصرف‌کننده باشند.
-- [ ] خطای Notifications باعث Shutdown شدن Host یا تغییر HostOptions عمومی نشود.
-- [ ] Startup هیچ Migrationای اجرا نکند.
-- [ ] هر پنج پروژه و تست‌ها روی هر دو Target Framework سبز باشند.
-- [ ] پنج Package با نسخه یکسان تولید شوند.
-- [ ] Consumer Sample فقط دو Package رسمی را مستقیماً Reference کند.
+- [x] Hosting یک Class Library باشد و Worker/CLI مستقل ایجاد نشود.
+- [x] فقط ClientSdk و Hosting ورودی رسمی مصرف‌کننده باشند.
+- [x] خطای Notifications باعث Shutdown شدن Host یا تغییر HostOptions عمومی نشود.
+- [x] Startup هیچ Migrationای اجرا نکند.
+- [x] هر پنج پروژه و تست‌ها روی هر دو Target Framework سبز باشند.
+- [x] پنج Package با نسخه یکسان تولید شوند.
+- [x] Consumer Sample فقط دو Package رسمی را مستقیماً Reference کند.
 - [ ] Pipeline تمام مراحل اعتبارسنجی را با موفقیت اجرا کند.
+
+جزئیات پیاده‌سازی و اجرای محلی در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) آمده است. آخرین معیار (اجرای موفق Pipeline راه‌دور) تنها پس از مشاهده نتیجه CI علامت می‌خورد.
 
 ## پیگیری تسک‌ها در GitHub
 

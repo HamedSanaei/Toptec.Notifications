@@ -1,0 +1,19 @@
+# نمونه مصرف‌کننده Notifications
+
+این برنامه فقط دو Package رسمی نسخه 0.1.0 را مستقیماً نصب می‌کند؛ ProjectReference ندارد و به سه Package داخلی به‌شکل انتقالی دسترسی دارد.
+
+## اجرا
+
+از ریشه ریپازیتوری ابتدا Build و Pack را اجرا کنید:
+
+```bash
+dotnet build Toptec.Notifications.sln -c Release
+dotnet pack Toptec.Notifications.sln -c Release --no-build -o artifacts/packages
+dotnet restore samples/Consumer/Consumer.csproj
+dotnet build samples/Consumer/Consumer.csproj -c Release --no-restore
+dotnet run --project samples/Consumer/Consumer.csproj -f net8.0
+```
+
+پردازش پیش‌فرض خاموش است. برای اتصال واقعی، ConnectionStrings__Notifications، Notifications__Enabled=true و در صورت استفاده از Telegram، Notifications__Telegram__BotToken و Notifications__Telegram__DefaultChatId را با Secret Store یا Environment Variable تأمین کنید. پیش از فعال کردن پردازش، SQL نسخه‌دار را جداگانه اعمال کنید؛ Host خودکار Migration نمی‌کند.
+
+GET / برای بررسی پاسخ Host و POST /demo برای ثبت نمونه پیام استفاده می‌شود. نتیجه Queued فقط ثبت Outbox است. این API صرفاً نمونه محلی است و برای انتشار عمومی یا استفاده در محیط Production طراحی نشده است.

@@ -16,7 +16,18 @@ cache:
 
 verify:
   stage: verify
+  services:
+    - name: mcr.microsoft.com/mssql/server:2022-latest
+      alias: sqlserver
+      variables:
+        ACCEPT_EULA: "Y"
+        MSSQL_SA_PASSWORD: "LocalCiOnly!2026"
+        HEALTHCHECK_TCP_PORT: "1433"
+  variables:
+    TOPTEC_NOTIFICATIONS_TEST_CONNECTION_STRING: "Server=sqlserver,1433;Database=master;User ID=sa;Password=LocalCiOnly!2026;TrustServerCertificate=true"
   script:
+    - curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/install-dotnet.sh
+    - bash /tmp/install-dotnet.sh --runtime dotnet --channel 8.0 --install-dir /usr/share/dotnet
     - dotnet restore Toptec.Notifications.sln
     - dotnet build Toptec.Notifications.sln --configuration Release --no-restore
     - dotnet test Toptec.Notifications.sln --configuration Release --no-build
@@ -26,8 +37,17 @@ package:
   needs:
     - verify
   script:
+    - apt-get update && apt-get install -y --no-install-recommends python3
     - dotnet restore Toptec.Notifications.sln
-    - dotnet pack Toptec.Notifications.sln --configuration Release --no-restore --output artifacts/packages
+    - dotnet build Toptec.Notifications.sln --configuration Release --no-restore
+    - dotnet pack Toptec.Notifications.sln --configuration Release --no-build --output artifacts/packages
+    - python3 scripts/verify-packages.py artifacts/packages
+    - dotnet restore samples/Consumer/Consumer.csproj
+    - dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
+    - dotnet tool restore
+    - curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/install-dotnet.sh
+    - bash /tmp/install-dotnet.sh --runtime dotnet --channel 8.0 --install-dir /usr/share/dotnet
+    - dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infrastructure --framework net8.0 --configuration Release --no-build --output artifacts/packages/notifications-migration-0.1.0.sql
   artifacts:
     paths:
       - artifacts/packages/

@@ -23,6 +23,7 @@ Toptec.Notifications یک کتابخانه قابل استفاده مجدد بر
 | [NUGET-VERSIONING-AND-TARGETS.md](NUGET-VERSIONING-AND-TARGETS.md) | پنج Package، انتشار خصوصی، نسخه‌بندی و Multi-Target | نگه‌داران کتابخانه |
 | [TELEGRAM-AND-CHANNELS.md](TELEGRAM-AND-CHANNELS.md) | Telegram Provider، Proxy و قرارداد کانال‌ها | توسعه‌دهندگان Provider |
 | [TESTING-DEPLOYMENT-AND-OPERATIONS.md](TESTING-DEPLOYMENT-AND-OPERATIONS.md) | تست، CI/CD، استقرار و عملیات | توسعه‌دهندگان و DevOps |
+| [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) | پیاده‌سازی Task 4، Worker، Retry و انتشار | توسعه‌دهندگان و DevOps |
 | [DECISIONS.md](DECISIONS.md) | فهرست تصمیمات قطعی و مرزهای نسخه اول | همه اعضای تیم |
 
 ## تصویر کلی معماری

@@ -4,7 +4,7 @@
 
 در نسخه اول، ارسال واقعی فقط از طریق Telegram انجام خواهد شد. قراردادهای عمومی برای کانال‌های آینده مانند SMS و Email در نظر گرفته می‌شوند. این محصول در زمان اجرا به‌صورت In-Process در Host مصرف‌کننده اجرا می‌شود و Microservice یا Worker مستقل نیست.
 
-> **وضعیت فعلی:** Task 1 (Project Foundation & Core Contracts) پیاده‌سازی شده است؛ مدل‌های Domain، قراردادهای Application، اعتبارسنجی هسته و تست‌های معماری آماده‌اند. Outbox، Persistence، Provider تلگرام و Background Processing هنوز در تسک‌های بعدی پیاده‌سازی می‌شوند.
+> **وضعیت فعلی:** قراردادهای هسته، Outbox و Persistence، Telegram Provider و Hosting/Fluent DI پیاده‌سازی شده‌اند. نسخه 0.1.0 برای Pack و بررسی انتشار آماده است؛ نتیجه CI راه‌دور و انتشار Registry جداگانه تأیید می‌شوند. [راهنمای Hosting](docs/HOSTING-AND-RELEASE.md) و [نمونه مصرف‌کننده](samples/Consumer/README.md).
 
 ## ساختار Solution
 

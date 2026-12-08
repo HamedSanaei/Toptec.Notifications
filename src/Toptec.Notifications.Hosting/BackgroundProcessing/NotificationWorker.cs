@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Toptec.Notifications.Application.Abstractions;
+using Toptec.Notifications.Application.Enums;
+using Toptec.Notifications.Application.Models;
+using Toptec.Notifications.Application.Policies;
+using Toptec.Notifications.ClientSdk.Models;
+using Toptec.Notifications.Hosting.Options;
+using Toptec.Notifications.Infrastructure.Persistence;
+using Toptec.Notifications.Infrastructure.Telegram;
+
+namespace Toptec.Notifications.Hosting.BackgroundProcessing;
+
+internal sealed class NotificationWorker(
+    IServiceScopeFactory scopes,
+    NotificationsOptions sdk,
+    BackgroundProcessingOptions options,
+    ILogger<NotificationWorker>? logger = null) : BackgroundService
+{
+    private readonly ILogger<NotificationWorker> _log = logger ?? NullLogger<NotificationWorker>.Instance;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        try
+        {
+            _log.LogInformation(new EventId(1000, "NotificationsStartupStarted"), "Notifications startup started for {SourceSystem}; version {ProductVersion}.", sdk.SourceSystem, typeof(NotificationWorker).Assembly.GetName().Version);
+            if (!options.Enabled)
+            {
+                return;
+            }
+
+            options.Validate();
+            using (var scope = scopes.CreateScope())
+            {
+                if (scope.ServiceProvider.GetService<TelegramOptions>() is { } telegram)
+                {
+                    TelegramOptionsValidator.Validate(telegram);
+                    if (telegram.RequestTimeout >= options.LeaseDuration - TimeSpan.FromSeconds(1))
+                    {
+                        throw new ArgumentException("Telegram timeout must be shorter than the claim lease.");
+                    }
+                }
+            }
+
+            _log.LogInformation(new EventId(1001, "NotificationsConfigurationValidated"), "Notifications configuration validated.");
+            var probe = new NotificationSchemaProbe(sdk.ConnectionString);
+            var ready = false;
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!ready)
+                    {
+                        var stopwatch = Stopwatch.StartNew();
+                        _log.LogInformation(new EventId(1100, "DatabaseConnectivityCheckStarted"), "Checking notifications database.");
+                        await using var connection = await probe.OpenAsync(stoppingToken);
+                        _log.LogInformation(new EventId(1101, "DatabaseConnectivityCheckSucceeded"), "Notifications database connected in {DurationMs} ms.", stopwatch.ElapsedMilliseconds);
+                        _log.LogInformation(new EventId(1200, "SchemaValidationStarted"), "Checking notifications schema.");
+                        var version = await probe.ReadVersionAsync(connection, stoppingToken);
+                        if (version != NotificationsDbContext.CurrentSchemaVersion)
+                        {
+                            _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema version {ActualVersion} does not match {ExpectedVersion}.", version, NotificationsDbContext.CurrentSchemaVersion);
+                            return;
+                        }
+
+                        _log.LogInformation(new EventId(1201, "SchemaValidationSucceeded"), "Notifications schema version {Version} validated.", version);
+                        ready = true;
+                        _log.LogInformation(new EventId(1300, "BackgroundProcessingStarted"), "Notifications processing started. Batch {BatchSize}, concurrency {MaxConcurrency}, poll interval {PollingInterval}.", options.BatchSize, options.MaxConcurrency, options.PollingInterval);
+                    }
+
+                    await ProcessBatchAsync(stoppingToken);
+                }
+                catch (SqlException ex) when (ex.Number is 207 or 208)
+                {
+                    _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema incompatible. SQL error {ErrorNumber}.", ex.Number);
+                    return;
+                }
+                catch (SqlException ex)
+                {
+                    _log.LogError(ready ? new EventId(1400, "ProcessingCycleFailed") : new EventId(1102, "DatabaseConnectivityCheckFailed"),
+                        "Notifications SQL operation failed. SQL error {ErrorNumber}; retry next poll.", ex.Number);
+                    ready = false;
+                }
+                await Task.Delay(options.PollingInterval, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            // Never log provider exception messages, which may contain secrets.
+            _log.LogCritical(new EventId(1399, "BackgroundServiceUnhandledException"), "Notifications processing stopped: {ExceptionType}.", ex.GetType().Name);
+        }
+        finally
+        {
+            _log.LogInformation(new EventId(1301, "BackgroundProcessingStopping"), "Notifications processing stopping.");
+            _log.LogInformation(new EventId(1302, "BackgroundProcessingStopped"), "Notifications processing stopped.");
+        }
+    }
+
+    private async Task ProcessBatchAsync(CancellationToken stoppingToken)
+    {
+        // Claim only as many rows as can begin immediately; avoid leases expiring in a local queue.
+        var remaining = options.BatchSize;
+        while (remaining > 0 && !stoppingToken.IsCancellationRequested)
+        {
+            var count = Math.Min(remaining, options.MaxConcurrency);
+            await using var claimScope = scopes.CreateAsyncScope();
+            var store = claimScope.ServiceProvider.GetRequiredService<INotificationOutboxStore>();
+            var claimed = await store.ClaimAsync(count, options.LeaseDuration, stoppingToken);
+            if (claimed.Count == 0)
+            {
+                return;
+            }
+
+            _log.LogDebug(new EventId(1403, "NotificationBatchClaimed"), "Claimed {Count} notifications.", claimed.Count);
+            await Task.WhenAll(claimed.Select(message => ProcessOneAsync(message, stoppingToken)));
+            remaining -= count;
+        }
+    }
+
+    private async Task ProcessOneAsync(ClaimedNotification message, CancellationToken stoppingToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<INotificationOutboxStore>();
+        var id = message.Envelope.Id;
+        var leaseRemaining = message.LockedUntil - DateTimeOffset.UtcNow - TimeSpan.FromSeconds(1);
+        if (leaseRemaining <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        using var lease = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        lease.CancelAfter(leaseRemaining);
+        var token = lease.Token;
+        try
+        {
+            NotificationDeliveryResult result;
+            if (message.AttemptCount > options.Retry.MaxAttempts)
+            {
+                result = NotificationDeliveryResult.Failure(new("ATTEMPTS_EXHAUSTED", NotificationErrorKind.Permanent));
+            }
+            else
+            {
+                result = await scope.ServiceProvider.GetRequiredService<INotificationDispatcher>().DispatchAsync(message.Envelope, token);
+            }
+
+            if (result.Succeeded)
+            {
+                if (!await store.MarkSentAsync(id, message.LockToken, result.ProviderMessageId, token))
+                {
+                    _log.LogWarning(new EventId(1402, "NotificationClaimLost"), "Notification {NotificationId} claim no longer owned.", id);
+                }
+                return;
+            }
+
+            var error = result.Error!;
+            var retry = new RetryPolicy(options.Retry.MaxAttempts, options.Retry.InitialDelay, options.Retry.MaxDelay);
+            var next = retry.NextAttempt(message.AttemptCount, error, DateTimeOffset.UtcNow);
+            if (next is { } when)
+            {
+                if (await store.ScheduleRetryAsync(id, message.LockToken, error, when, token))
+                {
+                    _log.LogWarning(new EventId(1501, "TelegramRetryScheduled"), "Notification {NotificationId} attempt {AttemptCount} retry at {NextAttemptAt}: {ErrorCode}.", id, message.AttemptCount, when, error.ErrorCode);
+                }
+            }
+            else if (await store.MoveToDeadLetterAsync(id, message.LockToken, error, token))
+            {
+                _log.LogError(new EventId(1502, "TelegramMessageDeadLettered"), "Notification {NotificationId} attempt {AttemptCount} dead-lettered: {ErrorCode}.", id, message.AttemptCount, error.ErrorCode);
+            }
+        }
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && lease.IsCancellationRequested)
+        {
+            _log.LogWarning(new EventId(1401, "NotificationLeaseElapsed"), "Notification {NotificationId} lease elapsed; available for recovery.", id);
+        }
+    }
+}

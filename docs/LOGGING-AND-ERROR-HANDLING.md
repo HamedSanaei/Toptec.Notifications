@@ -246,3 +246,7 @@ Schema=notifications ExpectedVersion=1 ActualVersion=0
 - [ ] Exception از BackgroundService به Host انتشار پیدا نکند.
 - [ ] هیچ Secret یا Connection String در Log دیده نشود.
 - [ ] Category و EventIdها پایدار و قابل جست‌وجو باشند.
+
+## ۱۲. وضعیت پیاده‌سازی Task 4
+
+رویدادهای 1000، 1001، 1100–1102، 1200–1202، 1300–1302، 1399، 1400، 1501 و 1502 در NotificationWorker ثبت شده‌اند. 1401 برای پایان Lease، 1402 برای LockToken از دست‌رفته هنگام ثبت Sent و 1403 برای Claim Batch افزوده شده‌اند. Category واقعی Worker برابر Toptec.Notifications.Hosting.BackgroundProcessing.NotificationWorker است. برای جلوگیری از افشای Secret، نوع Exception یا شماره خطای SQL ثبت می‌شود؛ Message و StackTrace خام Exception ثبت نمی‌شوند. جدول Categoryهای قبلی پیشنهادی است. مسیر واقعی پردازش و محدودیت‌ها در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) ثبت شده‌اند.

@@ -51,6 +51,21 @@ public sealed class NotificationPayloadSerializerTests
     }
 
     [Fact]
+    public void Deserialize_rejects_a_matching_but_unsupported_payload_version()
+    {
+        var envelope = CreateEnvelope();
+        var payload = NotificationPayloadSerializer.Serialize(envelope)
+            .Replace("\"version\":1", "\"version\":2", StringComparison.Ordinal);
+
+        Assert.Throws<InvalidDataException>(() =>
+            NotificationPayloadSerializer.DeserializeContent(
+                payload,
+                expectedVersion: 2,
+                expectedRecipient: null,
+                expectedCorrelationId: null));
+    }
+
+    [Fact]
     public void Deserialize_rejects_metadata_that_differs_from_indexed_columns()
     {
         var envelope = CreateEnvelope();
@@ -73,6 +88,26 @@ public sealed class NotificationPayloadSerializerTests
                 expectedVersion: 1,
                 expectedRecipient: null,
                 expectedCorrelationId: null));
+    }
+
+    [Fact]
+    public void Restore_preserves_the_persisted_payload_version()
+    {
+        var envelope = NotificationEnvelope.Restore(
+            new NotificationMessage
+            {
+                Channel = NotificationChannel.Telegram,
+                Content = new TextContent("Restored payload."),
+                IdempotencyKey = "restored-payload"
+            },
+            new SourceSystem("UnitTests"),
+            new PayloadVersion(2),
+            DateTimeOffset.UtcNow,
+            Guid.NewGuid());
+
+        Assert.Equal(2, envelope.PayloadVersion.Value);
+        Assert.Throws<NotSupportedException>(() =>
+            NotificationPayloadSerializer.Serialize(envelope));
     }
 
     private static NotificationEnvelope CreateEnvelope()

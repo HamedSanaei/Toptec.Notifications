@@ -65,7 +65,8 @@ flowchart LR
 | شروع پردازش Batch | Debug یا Information | تعداد پیام و شناسه پردازش |
 | ارسال موفق Telegram | Information | MessageId، ProviderMessageId |
 | Retry ارسال | Warning | AttemptCount، NextAttemptAt، ErrorCode |
-| انتقال به DeadLetter | Error | MessageId، ErrorCode |
+| انتقال به DeadLetter به دلیل خطای Provider | Error | MessageId، ErrorCode |
+| رد Payload خراب یا پشتیبانی‌نشده در Claim | Warning | MessageId، ErrorCode، ExceptionType |
 | خطای پردازش قابل بازیابی | Error | مرحله، Exception |
 | خطای غیرمنتظره در مرز BackgroundService | Critical | Exception و وضعیت سرویس |
 | خاموش شدن کنترل‌شده | Information | علت توقف |
@@ -96,6 +97,7 @@ flowchart LR
 | 1601 | OutboxPublishAlreadyExists | Information |
 | 1602 | OutboxPublishFailed | Error |
 | 1603 | OutboxIdempotencyConflict | Warning |
+| 1700 | OutboxPayloadRejected | Warning |
 
 ## ۷. ترتیب راه‌اندازی و تست دیتابیس
 

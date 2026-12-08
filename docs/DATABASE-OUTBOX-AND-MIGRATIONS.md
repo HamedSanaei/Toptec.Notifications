@@ -161,6 +161,8 @@ sequenceDiagram
 - Query از UPDLOCK، READPAST، ROWLOCK و READCOMMITTEDLOCK استفاده می‌کند تا پردازشگرها ردیف‌های قفل‌شده را رد کنند و با RCSI نیز سازگار بماند.
 - زمان فعلی و پایان Lease از ساعت UTC دیتابیس محاسبه می‌شود.
 - هر Claim یک LockToken جدید و مستقل دارد و AttemptCount را یک واحد افزایش می‌دهد.
+- پیش از تحویل پیام به پردازشگر، SHA-256 ستون PayloadHash با محتوای Payload مقایسه و نسخه و metadata آن اعتبارسنجی می‌شود.
+- پیام دارای Hash نامعتبر، JSON خراب، metadata ناسازگار یا PayloadVersion پشتیبانی‌نشده در همان Transaction به DeadLetter منتقل می‌شود تا یک پیام معیوب مانع Claim پیام‌های سالم نشود.
 - Update نتیجه فقط با ترکیب Id، Status=Processing و LockToken معتبر انجام می‌شود؛ نتیجه Claim قدیمی پس از Reclaim دیگر قابل ثبت نیست.
 - پیام Processing با LockedUntil منقضی‌شده دوباره قابل Claim است و LockToken جدید دریافت می‌کند.
 - RetryScheduled فقط وقتی NextAttemptAt فرا رسیده باشد قابل Claim است.
@@ -280,6 +282,7 @@ Hosting در شروع پردازش:
 - [x] Script نسخه‌دار و Idempotent تولید و روی SQL Server دو بار اجرا شود.
 - [x] SchemaVersions و EF Migration History قابل بررسی باشند.
 - [x] Claim در اجرای هم‌زمان چند پردازشگر اتمیک باشد.
+- [x] PayloadHash، نسخه و metadata هنگام Claim اعتبارسنجی شوند و Payload نامعتبر بدون متوقف کردن Batch به DeadLetter برود.
 - [x] LockToken در Update نتیجه بررسی شود و Token قدیمی بعد از Reclaim رد شود.
 - [x] ارسال خارجی داخل Transaction دیتابیس انجام نشود.
 - [x] شکست Outbox باعث Rollback تراکنش کسب‌وکار نشود.

@@ -55,8 +55,44 @@ public sealed record NotificationEnvelope
         DateTimeOffset createdAt,
         Guid? id = null)
     {
+        return CreateCore(
+            message,
+            sourceSystem,
+            PayloadVersion.Current,
+            createdAt,
+            id);
+    }
+
+    /// <summary>
+    /// Rehydrates an envelope from persisted data without replacing its payload version.
+    /// </summary>
+    public static NotificationEnvelope Restore(
+        NotificationMessage message,
+        SourceSystem sourceSystem,
+        PayloadVersion payloadVersion,
+        DateTimeOffset createdAt,
+        Guid id)
+    {
+        ArgumentNullException.ThrowIfNull(payloadVersion);
+
+        return CreateCore(
+            message,
+            sourceSystem,
+            payloadVersion,
+            createdAt,
+            id);
+    }
+
+    private static NotificationEnvelope CreateCore(
+        NotificationMessage message,
+        SourceSystem sourceSystem,
+        PayloadVersion payloadVersion,
+        DateTimeOffset createdAt,
+        Guid? id)
+    {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(sourceSystem);
+        ArgumentNullException.ThrowIfNull(payloadVersion);
 
         if (!Enum.IsDefined(typeof(NotificationChannel), message.Channel))
         {
@@ -98,7 +134,7 @@ public sealed record NotificationEnvelope
             message.Channel,
             message.Content,
             recipient,
-            PayloadVersion.Current,
+            payloadVersion,
             idempotencyKey,
             correlationId,
             createdAt.ToUniversalTime());

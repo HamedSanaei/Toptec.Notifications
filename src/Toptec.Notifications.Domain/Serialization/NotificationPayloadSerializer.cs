@@ -9,6 +9,8 @@ namespace Toptec.Notifications.Domain.Serialization;
 /// </summary>
 public static class NotificationPayloadSerializer
 {
+    private const int TextPayloadVersion = 1;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -23,6 +25,12 @@ public static class NotificationPayloadSerializer
     public static string Serialize(NotificationEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+
+        if (envelope.PayloadVersion.Value != TextPayloadVersion)
+        {
+            throw new NotSupportedException(
+                $"Payload version {envelope.PayloadVersion.Value} is not supported for serialization.");
+        }
 
         var (contentType, text) = envelope.Content switch
         {
@@ -82,6 +90,16 @@ public static class NotificationPayloadSerializer
                 "Notification payload metadata does not match the Outbox columns.");
         }
 
+        return expectedVersion switch
+        {
+            TextPayloadVersion => DeserializeVersion1(document),
+            _ => throw new InvalidDataException(
+                $"Notification payload version '{expectedVersion}' is not supported.")
+        };
+    }
+
+    private static NotificationContent DeserializeVersion1(PayloadDocument document)
+    {
         return document.ContentType switch
         {
             "text" when !string.IsNullOrWhiteSpace(document.Text) =>

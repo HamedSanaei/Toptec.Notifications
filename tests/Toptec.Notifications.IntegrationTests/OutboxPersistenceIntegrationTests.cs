@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,6 +84,28 @@ public sealed class OutboxPersistenceIntegrationTests
     }
 
     [SqlServerFact]
+    public async Task Concurrent_publish_requests_with_the_same_idempotency_key_create_one_row()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+
+        var publisher = CreatePublisher(database.ConnectionString);
+        var message = CreateMessage("concurrent-publish", "Same request.");
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 12)
+                .Select(_ => publisher.PublishAsync(message)));
+
+        Assert.Single(results, result => result.Status == NotificationPublishStatus.Queued);
+        Assert.Equal(
+            11,
+            results.Count(result => result.Status == NotificationPublishStatus.AlreadyExists));
+        Assert.Single(results.Select(result => result.NotificationId).Distinct());
+
+        await using var context = database.CreateDbContext();
+        Assert.Equal(1, await context.OutboxMessages.CountAsync());
+    }
+
+    [SqlServerFact]
     public async Task Atomic_claims_are_exclusive_and_expired_leases_can_be_reclaimed()
     {
         await using var database = await SqlServerDatabase.CreateAsync();
@@ -157,6 +181,70 @@ public sealed class OutboxPersistenceIntegrationTests
     }
 
     [SqlServerFact]
+    public async Task Claim_dead_letters_invalid_payloads_without_blocking_valid_messages()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+
+        var publisher = CreatePublisher(database.ConnectionString);
+        var hashMismatch = await publisher.PublishAsync(
+            CreateMessage("corrupt-payload-hash", "Original payload."));
+        var unsupportedVersion = await publisher.PublishAsync(
+            CreateMessage("unsupported-payload-version", "Original version."));
+        var valid = await publisher.PublishAsync(
+            CreateMessage("valid-after-corruption", "Valid payload."));
+
+        Assert.Equal(NotificationPublishStatus.Queued, hashMismatch.Status);
+        Assert.Equal(NotificationPublishStatus.Queued, unsupportedVersion.Status);
+        Assert.Equal(NotificationPublishStatus.Queued, valid.Status);
+
+        const string tamperedPayload =
+            """{"version":1,"contentType":"text","text":"Tampered payload.","recipient":null,"correlationId":null}""";
+        const string unsupportedPayload =
+            """{"version":2,"contentType":"text","text":"Unsupported payload.","recipient":null,"correlationId":null}""";
+        var unsupportedPayloadHash = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(unsupportedPayload)));
+
+        await using var context = database.CreateDbContext();
+
+        await context.OutboxMessages
+            .Where(message => message.Id == hashMismatch.NotificationId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                message => message.Payload,
+                tamperedPayload));
+
+        await context.OutboxMessages
+            .Where(message => message.Id == unsupportedVersion.NotificationId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(message => message.Payload, unsupportedPayload)
+                .SetProperty(message => message.PayloadVersion, 2)
+                .SetProperty(message => message.PayloadHash, unsupportedPayloadHash));
+
+        var store = new SqlServerNotificationOutboxStore(context);
+        var claimed = await store.ClaimAsync(10, TimeSpan.FromMinutes(2));
+
+        var validClaim = Assert.Single(claimed);
+        Assert.Equal(valid.NotificationId, validClaim.Envelope.Id);
+        Assert.Equal("Valid payload.", Assert.IsType<TextContent>(validClaim.Envelope.Content).Text);
+
+        var corruptedRow = await context.OutboxMessages
+            .AsNoTracking()
+            .SingleAsync(message => message.Id == hashMismatch.NotificationId);
+        var unsupportedRow = await context.OutboxMessages
+            .AsNoTracking()
+            .SingleAsync(message => message.Id == unsupportedVersion.NotificationId);
+
+        Assert.Equal(NotificationOutboxStatus.DeadLetter, corruptedRow.Status);
+        Assert.Equal("PAYLOAD_HASH_MISMATCH", corruptedRow.LastErrorCode);
+        Assert.Equal(NotificationOutboxStatus.DeadLetter, unsupportedRow.Status);
+        Assert.Equal("PAYLOAD_INVALID", unsupportedRow.LastErrorCode);
+        Assert.Null(corruptedRow.LockToken);
+        Assert.Null(unsupportedRow.LockToken);
+        Assert.Null(corruptedRow.LockedUntil);
+        Assert.Null(unsupportedRow.LockedUntil);
+    }
+
+    [SqlServerFact]
     public async Task Retry_schedule_and_dead_letter_transitions_require_the_current_lock_token()
     {
         await using var database = await SqlServerDatabase.CreateAsync();
@@ -213,6 +301,50 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Equal("INVALID_RECIPIENT", persisted.LastErrorCode);
         Assert.Null(persisted.LockToken);
         Assert.Null(persisted.LockedUntil);
+        Assert.Null(persisted.NextAttemptAt);
+    }
+
+    [SqlServerFact]
+    public async Task Outbox_store_rejects_error_codes_that_exceed_the_database_column_limit()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+
+        var publisher = CreatePublisher(database.ConnectionString);
+        var publishResult = await publisher.PublishAsync(
+            CreateMessage("long-error-code", "Validate error code storage."));
+        Assert.Equal(NotificationPublishStatus.Queued, publishResult.Status);
+
+        await using var context = database.CreateDbContext();
+        var store = new SqlServerNotificationOutboxStore(context);
+        var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+
+        var transientError = new NotificationErrorClassification(
+            new string('A', 129),
+            NotificationErrorKind.Transient);
+        var permanentError = new NotificationErrorClassification(
+            new string('B', 129),
+            NotificationErrorKind.Permanent);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            await store.ScheduleRetryAsync(
+                claim.Envelope.Id,
+                claim.LockToken,
+                transientError,
+                DateTimeOffset.UtcNow.AddMinutes(1)));
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            await store.MoveToDeadLetterAsync(
+                claim.Envelope.Id,
+                claim.LockToken,
+                permanentError));
+
+        var persisted = await context.OutboxMessages
+            .AsNoTracking()
+            .SingleAsync(message => message.Id == claim.Envelope.Id);
+
+        Assert.Equal(NotificationOutboxStatus.Processing, persisted.Status);
+        Assert.Equal(claim.LockToken, persisted.LockToken);
         Assert.Null(persisted.NextAttemptAt);
     }
 

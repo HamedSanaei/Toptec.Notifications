@@ -1,6 +1,10 @@
 using System.Data;
 using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Toptec.Notifications.Application.Abstractions;
 using Toptec.Notifications.Application.Enums;
 using Toptec.Notifications.Application.Models;
@@ -17,6 +21,8 @@ namespace Toptec.Notifications.Infrastructure.Persistence.Repositories;
 /// </summary>
 public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
 {
+    private static readonly EventId InvalidPayloadEvent = new(1700, "OutboxPayloadRejected");
+
     private const string ClaimSql = """
         SET NOCOUNT ON;
 
@@ -66,15 +72,20 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             INSERTED.[AttemptCount],
             INSERTED.[LockToken],
             INSERTED.[LockedUntil],
-            INSERTED.[CreatedAt];
+            INSERTED.[CreatedAt],
+            INSERTED.[PayloadHash];
         """;
 
     private readonly NotificationsDbContext _dbContext;
+    private readonly ILogger<SqlServerNotificationOutboxStore> _logger;
 
-    public SqlServerNotificationOutboxStore(NotificationsDbContext dbContext)
+    public SqlServerNotificationOutboxStore(
+        NotificationsDbContext dbContext,
+        ILogger<SqlServerNotificationOutboxStore>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         _dbContext = dbContext;
+        _logger = logger ?? NullLogger<SqlServerNotificationOutboxStore>.Instance;
     }
 
     public async Task<IReadOnlyList<ClaimedNotification>> ClaimAsync(
@@ -124,52 +135,113 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             AddParameter(command, "@RetryScheduled", DbType.Byte, (byte)NotificationOutboxStatus.RetryScheduled);
 
             var claimed = new List<ClaimedNotification>(batchSize);
+            var rows = new List<ClaimedOutboxRow>(batchSize);
+            var rejectedPayloads = new List<RejectedPayload>();
 
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
             {
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    var id = reader.GetGuid(0);
-                    var sourceSystem = reader.GetString(1);
-                    var channel = (NotificationChannel)reader.GetByte(2);
-                    var recipient = reader.IsDBNull(3) ? null : reader.GetString(3);
-                    var payload = reader.GetString(4);
-                    var payloadVersion = reader.GetInt32(5);
-                    var idempotencyKey = reader.GetString(6);
-                    var correlationId = reader.IsDBNull(7) ? null : reader.GetString(7);
-                    var attemptCount = reader.GetInt32(8);
-                    var lockToken = reader.GetGuid(9);
-                    var lockedUntil = reader.GetFieldValue<DateTimeOffset>(10);
-                    var createdAt = reader.GetFieldValue<DateTimeOffset>(11);
+                    rows.Add(new ClaimedOutboxRow(
+                        reader.GetGuid(0),
+                        reader.GetString(1),
+                        (NotificationChannel)reader.GetByte(2),
+                        reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.GetString(4),
+                        reader.GetInt32(5),
+                        reader.GetString(6),
+                        reader.IsDBNull(7) ? null : reader.GetString(7),
+                        reader.GetInt32(8),
+                        reader.GetGuid(9),
+                        reader.GetFieldValue<DateTimeOffset>(10),
+                        reader.GetFieldValue<DateTimeOffset>(11),
+                        reader.GetString(12).TrimEnd()));
+                }
+            }
 
+            foreach (var row in rows)
+            {
+                var actualPayloadHash = Convert.ToHexString(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(row.Payload)));
+
+                if (!string.Equals(
+                    row.PayloadHash,
+                    actualPayloadHash,
+                    StringComparison.Ordinal))
+                {
+                    await MoveInvalidPayloadToDeadLetterAsync(
+                        connection,
+                        transaction,
+                        row.Id,
+                        row.LockToken,
+                        "PAYLOAD_HASH_MISMATCH",
+                        cancellationToken);
+
+                    rejectedPayloads.Add(new RejectedPayload(
+                        row.Id,
+                        "PAYLOAD_HASH_MISMATCH",
+                        null));
+                    continue;
+                }
+
+                try
+                {
                     var content = NotificationPayloadSerializer.DeserializeContent(
-                        payload,
-                        payloadVersion,
-                        recipient,
-                        correlationId);
+                        row.Payload,
+                        row.PayloadVersion,
+                        row.Recipient,
+                        row.CorrelationId);
 
-                    var envelope = NotificationEnvelope.Create(
+                    var envelope = NotificationEnvelope.Restore(
                         new NotificationMessage
                         {
-                            Channel = channel,
+                            Channel = row.Channel,
                             Content = content,
-                            IdempotencyKey = idempotencyKey,
-                            Recipient = recipient,
-                            CorrelationId = correlationId
+                            IdempotencyKey = row.IdempotencyKey,
+                            Recipient = row.Recipient,
+                            CorrelationId = row.CorrelationId
                         },
-                        new SourceSystem(sourceSystem),
-                        createdAt,
-                        id);
+                        new SourceSystem(row.SourceSystem),
+                        new PayloadVersion(row.PayloadVersion),
+                        row.CreatedAt,
+                        row.Id);
 
                     claimed.Add(new ClaimedNotification(
                         envelope,
-                        attemptCount,
-                        lockToken,
-                        lockedUntil));
+                        row.AttemptCount,
+                        row.LockToken,
+                        row.LockedUntil));
+                }
+                catch (Exception exception) when (
+                    exception is InvalidDataException
+                        or NotSupportedException
+                        or ArgumentException)
+                {
+                    await MoveInvalidPayloadToDeadLetterAsync(
+                        connection,
+                        transaction,
+                        row.Id,
+                        row.LockToken,
+                        "PAYLOAD_INVALID",
+                        cancellationToken);
+
+                    rejectedPayloads.Add(new RejectedPayload(
+                        row.Id,
+                        "PAYLOAD_INVALID",
+                        exception.GetType().FullName));
                 }
             }
 
             await transaction.CommitAsync(cancellationToken);
+
+            foreach (var rejectedPayload in rejectedPayloads)
+            {
+                LogPayloadRejected(
+                    rejectedPayload.NotificationId,
+                    rejectedPayload.ErrorCode,
+                    rejectedPayload.ExceptionType);
+            }
+
             return claimed;
         }
         catch
@@ -246,6 +318,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
     {
         ValidateLock(notificationId, lockToken);
         ArgumentNullException.ThrowIfNull(error);
+        ValidateErrorCodeLength(error);
 
         if (error.Kind != NotificationErrorKind.Transient)
         {
@@ -288,6 +361,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
     {
         ValidateLock(notificationId, lockToken);
         ArgumentNullException.ThrowIfNull(error);
+        ValidateErrorCodeLength(error);
 
         var now = DateTimeOffset.UtcNow;
 
@@ -310,6 +384,80 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         return updated == 1;
     }
 
+    private static async Task MoveInvalidPayloadToDeadLetterAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        Guid notificationId,
+        Guid lockToken,
+        string errorCode,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE [notifications].[OutboxMessages]
+            SET
+                [Status] = @DeadLetter,
+                [NextAttemptAt] = NULL,
+                [LockedUntil] = NULL,
+                [LockToken] = NULL,
+                [UpdatedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
+                [LastErrorCode] = @ErrorCode,
+                [LastError] = NULL
+            WHERE
+                [Id] = @Id
+                AND [Status] = @Processing
+                AND [LockToken] = @LockToken;
+            """;
+
+        AddParameter(command, "@DeadLetter", DbType.Byte, (byte)NotificationOutboxStatus.DeadLetter);
+        AddParameter(command, "@ErrorCode", DbType.String, errorCode);
+        AddParameter(command, "@Id", DbType.Guid, notificationId);
+        AddParameter(command, "@Processing", DbType.Byte, (byte)NotificationOutboxStatus.Processing);
+        AddParameter(command, "@LockToken", DbType.Guid, lockToken);
+
+        var updated = await command.ExecuteNonQueryAsync(cancellationToken);
+
+        if (updated != 1)
+        {
+            throw new InvalidOperationException(
+                "An invalid Outbox payload could not be moved to DeadLetter.");
+        }
+    }
+
+    private void LogPayloadRejected(
+        Guid notificationId,
+        string errorCode,
+        string? exceptionType = null)
+    {
+        _logger.LogWarning(
+            InvalidPayloadEvent,
+            "Outbox message was moved to DeadLetter because its persisted payload failed validation. {NotificationId} {ErrorCode} {ExceptionType}",
+            notificationId,
+            errorCode,
+            exceptionType);
+    }
+
+    private sealed record ClaimedOutboxRow(
+        Guid Id,
+        string SourceSystem,
+        NotificationChannel Channel,
+        string? Recipient,
+        string Payload,
+        int PayloadVersion,
+        string IdempotencyKey,
+        string? CorrelationId,
+        int AttemptCount,
+        Guid LockToken,
+        DateTimeOffset LockedUntil,
+        DateTimeOffset CreatedAt,
+        string PayloadHash);
+
+    private sealed record RejectedPayload(
+        Guid NotificationId,
+        string ErrorCode,
+        string? ExceptionType);
+
     private static void AddParameter(
         DbCommand command,
         string name,
@@ -321,6 +469,16 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         parameter.DbType = type;
         parameter.Value = value;
         command.Parameters.Add(parameter);
+    }
+
+    private static void ValidateErrorCodeLength(NotificationErrorClassification error)
+    {
+        if (error.ErrorCode.Length > 128)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(error),
+                "Notification error codes cannot exceed 128 characters.");
+        }
     }
 
     private static void ValidateLock(Guid notificationId, Guid lockToken)

@@ -16,6 +16,7 @@ Toptec.Notifications یک کتابخانه قابل استفاده مجدد بر
 | فایل | موضوع | مناسب برای |
 |---|---|---|
 | [TECHNICAL-DESIGN.md](TECHNICAL-DESIGN.md) | سند جامع طراحی فنی و معماری | همه اعضای تیم |
+| [CORE-CONTRACTS.md](CORE-CONTRACTS.md) | مدل‌های Domain، قراردادهای Application و قواعد اعتبارسنجی هسته | توسعه‌دهندگان هسته |
 | [FLUENT-DI-AND-INTEGRATION.md](FLUENT-DI-AND-INTEGRATION.md) | نصب Packageها، Fluent DI و استفاده در Insurance AI | توسعه‌دهندگان مصرف‌کننده |
 | [DATABASE-OUTBOX-AND-MIGRATIONS.md](DATABASE-OUTBOX-AND-MIGRATIONS.md) | Outbox، تراکنش، Idempotency و Migration | توسعه‌دهندگان دیتابیس و Backend |
 | [LOGGING-AND-ERROR-HANDLING.md](LOGGING-AND-ERROR-HANDLING.md) | لاگ‌ها، تست اتصال دیتابیس و مرز خطای Host | توسعه‌دهندگان و عملیات |

@@ -25,12 +25,14 @@
 - تکمیل تست‌های Unit و Architecture برای استقلال Domain و جلوگیری از Circular Dependency.
 
 ### معیارهای پذیرش
-- [ ] Domain هیچ وابستگی پروژه‌ای یا زیرساختی نداشته باشد.
-- [ ] Application فقط به Domain وابسته باشد.
-- [ ] قراردادهای مشترک در یک محل مرجع تعریف شده باشند.
-- [ ] هیچ وابستگی به Insurance AI، ASP.NET Core، IdentityServer، EF Core یا Telegram.Bot در Domain/Application وجود نداشته باشد.
-- [ ] تمام پنج پروژه روی net8.0 و net10.0 Build شوند.
-- [ ] تست‌های Unit و Architecture برای قواعد اصلی اضافه و سبز باشند.
+- [x] Domain هیچ وابستگی پروژه‌ای یا زیرساختی نداشته باشد.
+- [x] Application فقط به Domain وابسته باشد.
+- [x] قراردادهای مشترک در یک محل مرجع تعریف شده باشند.
+- [x] هیچ وابستگی به Insurance AI، ASP.NET Core، IdentityServer، EF Core یا Telegram.Bot در Domain/Application وجود نداشته باشد.
+- [x] تمام پنج پروژه روی net8.0 و net10.0 Build شوند.
+- [x] تست‌های Unit و Architecture برای قواعد اصلی اضافه و سبز باشند.
+
+جزئیات قراردادهای پیاده‌سازی‌شده در [CORE-CONTRACTS.md](CORE-CONTRACTS.md) ثبت شده‌اند.
 
 ## Task 2 — Outbox & Persistence
 

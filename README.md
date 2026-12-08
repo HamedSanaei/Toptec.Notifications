@@ -4,7 +4,7 @@
 
 در نسخه اول، ارسال واقعی فقط از طریق Telegram انجام خواهد شد. قراردادهای عمومی برای کانال‌های آینده مانند SMS و Email در نظر گرفته می‌شوند. این محصول در زمان اجرا به‌صورت In-Process در Host مصرف‌کننده اجرا می‌شود و Microservice یا Worker مستقل نیست.
 
-> **وضعیت فعلی:** این Repository در مرحله اسکلت اولیه است. ساختار Solution، پروژه‌ها، وابستگی‌های پایه، تست‌پروژه‌ها و مستندات ایجاد شده‌اند؛ قابلیت‌های عملیاتی هنوز در چهار تسک برنامه‌ریزی‌شده پیاده‌سازی نشده‌اند.
+> **وضعیت فعلی:** Task 1 (Project Foundation & Core Contracts) پیاده‌سازی شده است؛ مدل‌های Domain، قراردادهای Application، اعتبارسنجی هسته و تست‌های معماری آماده‌اند. Outbox، Persistence، Provider تلگرام و Background Processing هنوز در تسک‌های بعدی پیاده‌سازی می‌شوند.
 
 ## ساختار Solution
 
@@ -43,7 +43,7 @@
 - تضمین ارسال خارجی At-Least-Once است، نه Exactly-Once.
 - هیچ API Endpoint، Authentication، Worker مستقل یا Docker مستقل در محدوده نسخه اول نیست.
 
-جزئیات و تصمیمات مبنا در پوشه [docs](docs/README.md) قرار دارند.
+جزئیات معماری در پوشه [docs](docs/README.md) و قراردادهای هسته در [docs/CORE-CONTRACTS.md](docs/CORE-CONTRACTS.md) قرار دارند.
 
 ## پیش‌نیازها
 

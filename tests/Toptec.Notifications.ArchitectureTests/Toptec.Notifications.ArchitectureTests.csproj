@@ -13,4 +13,21 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\src\Toptec.Notifications.Domain\Toptec.Notifications.Domain.csproj"
+          Link="ProjectFiles\Toptec.Notifications.Domain.csproj"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Toptec.Notifications.Application\Toptec.Notifications.Application.csproj"
+          Link="ProjectFiles\Toptec.Notifications.Application.csproj"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Toptec.Notifications.Infrastructure\Toptec.Notifications.Infrastructure.csproj"
+          Link="ProjectFiles\Toptec.Notifications.Infrastructure.csproj"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Toptec.Notifications.Hosting\Toptec.Notifications.Hosting.csproj"
+          Link="ProjectFiles\Toptec.Notifications.Hosting.csproj"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Toptec.Notifications.ClientSdk\Toptec.Notifications.ClientSdk.csproj"
+          Link="ProjectFiles\Toptec.Notifications.ClientSdk.csproj"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

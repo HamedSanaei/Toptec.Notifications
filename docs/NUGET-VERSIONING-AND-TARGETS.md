@@ -65,7 +65,7 @@ flowchart TB
 
 | سطح | نسخه اولیه | مفهوم |
 |---|---:|---|
-| Product / NuGet | 0.1.0 | نسخه Release کتابخانه‌ها |
+| Product / NuGet | 0.1.1 | نسخه Release کتابخانه‌ها |
 | Database Schema | 1 | نسخه ساختار دیتابیس |
 | Notification Payload | 1 | نسخه قرارداد محتوای پیام |
 
@@ -139,7 +139,7 @@ flowchart TD
     Validate["اعتبارسنجی وابستگی و نسخه‌ها"]
     Publish["Publish به Private NuGet Registry"]
     SQL["انتشار SQL Migration Artifact"]
-    Release["Release 0.1.0"]
+    Release["Release 0.1.1"]
 
     Commit --> Restore
     Restore --> Build8

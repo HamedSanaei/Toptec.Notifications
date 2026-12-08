@@ -3,7 +3,7 @@ name: Publish NuGet
 on:
   push:
     tags:
-      - 'v0.1.0'
+      - 'v0.1.1'
 
 concurrency:
   group: nuget-production
@@ -40,6 +40,9 @@ jobs:
             8.0.x
             10.0.x
 
+      - name: Verify release tag
+        run: test "${GITHUB_REF_NAME}" = "v$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("Directory.Build.props").findtext(".//Version"))')"
+
       - name: Restore
         run: dotnet restore Toptec.Notifications.sln
 
@@ -69,7 +72,7 @@ jobs:
       - name: Upload packages and SQL
         uses: actions/upload-artifact@v4
         with:
-          name: toptec-notifications-0.1.0
+          name: toptec-notifications-0.1.1
           path: artifacts/packages/
           if-no-files-found: error
 
@@ -91,7 +94,7 @@ jobs:
       - name: Download verified packages
         uses: actions/download-artifact@v4
         with:
-          name: toptec-notifications-0.1.0
+          name: toptec-notifications-0.1.1
           path: artifacts/packages
 
       - name: Verify release artifacts
@@ -99,7 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           for package in Domain Application ClientSdk Infrastructure Hosting; do
-            test -f "artifacts/packages/Toptec.Notifications.$package.0.1.0.nupkg"
+            test -f "artifacts/packages/Toptec.Notifications.$package.0.1.1.nupkg"
           done
           test "$(find artifacts/packages -maxdepth 1 -name '*.nupkg' | wc -l)" -eq 5
 
@@ -116,5 +119,5 @@ jobs:
         run: |
           set -euo pipefail
           for package in Domain Application ClientSdk Infrastructure Hosting; do
-            dotnet nuget push "artifacts/packages/Toptec.Notifications.$package.0.1.0.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+            dotnet nuget push "artifacts/packages/Toptec.Notifications.$package.0.1.1.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
           done

@@ -49,7 +49,7 @@ flowchart TB
 
 ## ۴. نسخه Packageها
 
-نسخه هر پنج Package در Release اول 0.1.0 است. نسخه‌ها باید با هم هماهنگ باشند تا مجموعه وابستگی‌ها از یک Release سازگار دریافت شود.
+نسخه Release اول 0.1.0 و نسخه فعلی 0.1.1 است. نسخه‌ها باید با هم هماهنگ باشند تا مجموعه وابستگی‌ها از یک Release سازگار دریافت شود.
 
 در Directory.Packages.props پروژه مصرف‌کننده:
 
@@ -57,9 +57,9 @@ flowchart TB
 <Project>
   <ItemGroup>
     <PackageVersion Include="Toptec.Notifications.ClientSdk"
-                    Version="0.1.0" />
+                    Version="0.1.1" />
     <PackageVersion Include="Toptec.Notifications.Hosting"
-                    Version="0.1.0" />
+                    Version="0.1.1" />
   </ItemGroup>
 </Project>
 ~~~

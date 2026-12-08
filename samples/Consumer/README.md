@@ -1,22 +1,28 @@
-# نمونه مصرف‌کننده Notifications
+# Consumer sample
 
-این برنامه فقط دو Package رسمی نسخه 0.1.0 را مستقیماً نصب می‌کند؛ ProjectReference ندارد و به سه Package داخلی به‌شکل انتقالی دسترسی دارد.
+A minimal ASP.NET Core app that uses the published ClientSdk and Hosting packages, not project references.
 
-## اجرا
+## Run locally
 
-از ریشه ریپازیتوری ابتدا Build و Pack را اجرا کنید:
+From the repository root:
 
-```bash
+~~~bash
 dotnet build Toptec.Notifications.sln -c Release
 dotnet pack Toptec.Notifications.sln -c Release --no-build -o artifacts/packages
 dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache-fresh
 dotnet build samples/Consumer/Consumer.csproj -c Release --no-restore
 dotnet run --project samples/Consumer/Consumer.csproj -f net8.0 -c Release --no-build --no-restore
-```
+~~~
 
-پردازش پیش‌فرض خاموش است. برای اتصال واقعی، ConnectionStrings__Notifications، Notifications__Enabled=true و در صورت استفاده از Telegram، Notifications__Telegram__BotToken و Notifications__Telegram__DefaultChatId را با Secret Store یا Environment Variable تأمین کنید. پیش از فعال کردن پردازش، SQL نسخه‌دار را جداگانه اعمال کنید؛ Host خودکار Migration نمی‌کند.
+Use a clean output directory and a fresh package cache when repacking locally. The sample's NuGet.Config maps Toptec.Notifications packages to the local package output.
 
-GET / برای بررسی پاسخ Host و POST /demo برای ثبت نمونه پیام استفاده می‌شود. نتیجه Queued فقط ثبت Outbox است. این API صرفاً نمونه محلی است و برای انتشار عمومی یا استفاده در محیط Production طراحی نشده است.
+Apply the [SQL migration](../../database/migrations/V001__InitialOutbox.sql) externally before publishing. Configure the following environment variables or equivalent secure settings:
 
-برای تکرار آزمون پس از Pack مجدد نسخه یکسان، از یک مسیر Cache تازه استفاده کنید تا NuGet پکیج قدیمی را از Cache برنگرداند. NuGet.Config اختصاصی نمونه، Toptec.Notifications.* را فقط به خروجی Pack محلی نگاشت می‌کند.
-قبل از فعال کردن Worker، [V001](../../database/migrations/V001__InitialOutbox.sql) را طبق [راهنمای دیتابیس](../../database/README.md) اعمال کنید. هیچ EF Core در وابستگی‌های نمونه وجود ندارد. مسیر Cache مثال باید در هر بار Pack مجدد نسخه یکسان، جدید و استفاده‌نشده باشد.
+- ConnectionStrings__Notifications
+- Notifications__Enabled=true (the worker is disabled by default)
+- Notifications__Telegram__BotToken
+- Notifications__Telegram__DefaultChatId
+
+Send POST /demo to queue a sample notification. GET / reports that the sample is running. Queued confirms persistence, not delivery. This is a local demo with an unauthenticated endpoint; do not expose it in production.
+
+See the [main README](../../README.md) for a minimal DI and publishing example.

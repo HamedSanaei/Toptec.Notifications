@@ -7,7 +7,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <Deterministic>true</Deterministic>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
+    <PackageProjectUrl>https://github.com/HamedSanaei/Toptec.Notifications</PackageProjectUrl>
+    <PackageReleaseNotes>Simplified English README and quick-start examples. No runtime or database schema changes.</PackageReleaseNotes>
     <PackageVersion>$(Version)</PackageVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Authors>Toptec</Authors>

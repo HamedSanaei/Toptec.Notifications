@@ -4,6 +4,9 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(sys.argv[1])
+repository = pathlib.Path(__file__).resolve().parents[1]
+version = ET.parse(repository / "Directory.Build.props").findtext(".//Version")
+readme = (repository / "README.md").read_bytes()
 expected = {
     "Domain": set(),
     "Application": {"Domain"},
@@ -15,8 +18,9 @@ prefix = "Toptec.Notifications."
 packages = list(root.glob("*.nupkg"))
 assert len(packages) == 5, packages
 for suffix, dependencies in expected.items():
-    path = root / f"{prefix}{suffix}.0.1.0.nupkg"
+    path = root / f"{prefix}{suffix}.{version}.nupkg"
     with zipfile.ZipFile(path) as archive:
+        assert archive.read("README.md") == readme, (path, "README differs from source")
         for tfm in ("net8.0", "net10.0"):
             assert f"lib/{tfm}/{prefix}{suffix}.dll" in archive.namelist(), path
             documentation_path = f"lib/{tfm}/{prefix}{suffix}.xml"
@@ -30,7 +34,9 @@ for suffix, dependencies in expected.items():
             assert any(member.find("example") is not None for member in members), (path, "missing examples")
             print(f"{prefix}{suffix} ({tfm}): {len(members)} documented members")
         nuspec = ET.fromstring(archive.read(f"{prefix}{suffix}.nuspec"))
-        assert nuspec.findtext(".//{*}version") == "0.1.0", path
+        assert nuspec.findtext(".//{*}version") == version, path
+        assert nuspec.findtext(".//{*}readme") == "README.md", path
+        assert nuspec.findtext(".//{*}releaseNotes"), path
         assert not any(d.attrib["id"].lower().startswith("microsoft.entityframeworkcore")
                        for d in nuspec.findall(".//{*}dependency")), (path, "EF Core dependency")
         groups = nuspec.findall(".//{*}group")
@@ -41,5 +47,5 @@ for suffix, dependencies in expected.items():
             assert internal == dependencies, (path, internal)
             for dep in group.findall("{*}dependency"):
                 if dep.attrib["id"].startswith(prefix):
-                    assert dep.attrib["version"] in ("0.1.0", "[0.1.0]"), dep.attrib
-print("Verified 5 packages, target assemblies, XML documentation and internal dependency metadata.")
+                    assert dep.attrib["version"] in (version, f"[{version}]"), dep.attrib
+print("Verified 5 packages, target assemblies, README, release notes, XML documentation and internal dependency metadata.")

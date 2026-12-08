@@ -42,7 +42,7 @@ package:
     - dotnet build Toptec.Notifications.sln --configuration Release --no-restore
     - dotnet pack Toptec.Notifications.sln --configuration Release --no-build --output artifacts/packages
     - python3 scripts/verify-packages.py artifacts/packages
-    - dotnet restore samples/Consumer/Consumer.csproj
+    - dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
     - dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
     - dotnet tool restore
     - curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/install-dotnet.sh

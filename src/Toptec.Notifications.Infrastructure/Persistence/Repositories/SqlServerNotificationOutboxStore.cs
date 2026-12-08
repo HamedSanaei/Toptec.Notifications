@@ -248,7 +248,16 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         {
             if (transaction is not null)
             {
-                await transaction.RollbackAsync(CancellationToken.None);
+                try
+                {
+                    await transaction.RollbackAsync(CancellationToken.None);
+                }
+                catch (Exception rollbackError)
+                {
+                    // A broken connection can make rollback fail; preserve the original error.
+                    _logger.LogWarning(new EventId(1701, "OutboxRollbackFailed"),
+                        "Outbox claim rollback failed. {ExceptionType}", rollbackError.GetType().Name);
+                }
             }
 
             throw;
@@ -292,7 +301,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             .Where(message =>
                 message.Id == notificationId
                 && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken)
+                && message.LockToken == lockToken
+                && message.LockedUntil > DateTimeOffset.UtcNow)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(message => message.Status, NotificationOutboxStatus.Sent)
@@ -338,7 +348,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             .Where(message =>
                 message.Id == notificationId
                 && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken)
+                && message.LockToken == lockToken
+                && message.LockedUntil > DateTimeOffset.UtcNow)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(message => message.Status, NotificationOutboxStatus.RetryScheduled)
@@ -369,7 +380,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             .Where(message =>
                 message.Id == notificationId
                 && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken)
+                && message.LockToken == lockToken
+                && message.LockedUntil > DateTimeOffset.UtcNow)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(message => message.Status, NotificationOutboxStatus.DeadLetter)

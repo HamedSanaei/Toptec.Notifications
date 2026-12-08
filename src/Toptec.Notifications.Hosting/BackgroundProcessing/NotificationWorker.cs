@@ -75,15 +75,18 @@ internal sealed class NotificationWorker(
 
                     await ProcessBatchAsync(stoppingToken);
                 }
-                catch (SqlException ex) when (ex.Number is 207 or 208)
+                catch (Exception ex) when (FindSqlException(ex) is { })
                 {
-                    _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema incompatible. SQL error {ErrorNumber}.", ex.Number);
-                    return;
-                }
-                catch (SqlException ex)
-                {
+                    // EF Core's execution strategy may wrap a transient SqlException.
+                    var sql = FindSqlException(ex)!;
+                    if (sql.Number is 207 or 208)
+                    {
+                        _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema incompatible. SQL error {ErrorNumber}.", sql.Number);
+                        return;
+                    }
+
                     _log.LogError(ready ? new EventId(1400, "ProcessingCycleFailed") : new EventId(1102, "DatabaseConnectivityCheckFailed"),
-                        "Notifications SQL operation failed. SQL error {ErrorNumber}; retry next poll.", ex.Number);
+                        "Notifications SQL operation failed. SQL error {ErrorNumber}; retry next poll.", sql.Number);
                     ready = false;
                 }
                 await Task.Delay(options.PollingInterval, stoppingToken);
@@ -104,6 +107,19 @@ internal sealed class NotificationWorker(
         }
     }
 
+    private static SqlException? FindSqlException(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SqlException sql)
+            {
+                return sql;
+            }
+        }
+
+        return null;
+    }
+
     private async Task ProcessBatchAsync(CancellationToken stoppingToken)
     {
         // Claim only as many rows as can begin immediately; avoid leases expiring in a local queue.
@@ -113,6 +129,7 @@ internal sealed class NotificationWorker(
             var count = Math.Min(remaining, options.MaxConcurrency);
             await using var claimScope = scopes.CreateAsyncScope();
             var store = claimScope.ServiceProvider.GetRequiredService<INotificationOutboxStore>();
+            var claimStarted = Stopwatch.GetTimestamp();
             var claimed = await store.ClaimAsync(count, options.LeaseDuration, stoppingToken);
             if (claimed.Count == 0)
             {
@@ -120,25 +137,30 @@ internal sealed class NotificationWorker(
             }
 
             _log.LogDebug(new EventId(1403, "NotificationBatchClaimed"), "Claimed {Count} notifications.", claimed.Count);
-            await Task.WhenAll(claimed.Select(message => ProcessOneAsync(message, stoppingToken)));
+            await Task.WhenAll(claimed.Select(message => ProcessOneAsync(message, claimStarted, stoppingToken)));
             remaining -= count;
         }
     }
 
-    private async Task ProcessOneAsync(ClaimedNotification message, CancellationToken stoppingToken)
+    private async Task ProcessOneAsync(ClaimedNotification message, long claimStarted, CancellationToken stoppingToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<INotificationOutboxStore>();
         var id = message.Envelope.Id;
-        var leaseRemaining = message.LockedUntil - DateTimeOffset.UtcNow - TimeSpan.FromSeconds(1);
+        // The DB sets the lease using its own UTC clock. A monotonic local elapsed
+        // duration is a conservative budget even when the host clock differs.
+        var leaseRemaining = options.LeaseDuration - Stopwatch.GetElapsedTime(claimStarted) - TimeSpan.FromSeconds(1);
         if (leaseRemaining <= TimeSpan.Zero)
         {
             return;
         }
 
-        using var lease = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        lease.CancelAfter(leaseRemaining);
-        var token = lease.Token;
+        using var lease = new CancellationTokenSource(leaseRemaining);
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lease.Token);
+        var token = delivery.Token;
+        // A delivery already acknowledged by the provider must still be persisted
+        // during graceful shutdown, bounded by the lease and the host stop timeout.
+        var persistenceToken = lease.Token;
         try
         {
             NotificationDeliveryResult result;
@@ -153,9 +175,9 @@ internal sealed class NotificationWorker(
 
             if (result.Succeeded)
             {
-                if (!await store.MarkSentAsync(id, message.LockToken, result.ProviderMessageId, token))
+                if (!await store.MarkSentAsync(id, message.LockToken, result.ProviderMessageId, persistenceToken))
                 {
-                    _log.LogWarning(new EventId(1402, "NotificationClaimLost"), "Notification {NotificationId} claim no longer owned.", id);
+                    LogClaimLost(id);
                 }
                 return;
             }
@@ -165,19 +187,32 @@ internal sealed class NotificationWorker(
             var next = retry.NextAttempt(message.AttemptCount, error, DateTimeOffset.UtcNow);
             if (next is { } when)
             {
-                if (await store.ScheduleRetryAsync(id, message.LockToken, error, when, token))
+                if (await store.ScheduleRetryAsync(id, message.LockToken, error, when, persistenceToken))
                 {
                     _log.LogWarning(new EventId(1501, "TelegramRetryScheduled"), "Notification {NotificationId} attempt {AttemptCount} retry at {NextAttemptAt}: {ErrorCode}.", id, message.AttemptCount, when, error.ErrorCode);
                 }
+                else
+                {
+                    LogClaimLost(id);
+                }
             }
-            else if (await store.MoveToDeadLetterAsync(id, message.LockToken, error, token))
+            else if (await store.MoveToDeadLetterAsync(id, message.LockToken, error, persistenceToken))
             {
                 _log.LogError(new EventId(1502, "TelegramMessageDeadLettered"), "Notification {NotificationId} attempt {AttemptCount} dead-lettered: {ErrorCode}.", id, message.AttemptCount, error.ErrorCode);
+            }
+            else
+            {
+                LogClaimLost(id);
             }
         }
         catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && lease.IsCancellationRequested)
         {
             _log.LogWarning(new EventId(1401, "NotificationLeaseElapsed"), "Notification {NotificationId} lease elapsed; available for recovery.", id);
         }
+    }
+
+    private void LogClaimLost(Guid id)
+    {
+        _log.LogWarning(new EventId(1402, "NotificationClaimLost"), "Notification {NotificationId} claim no longer owned.", id);
     }
 }

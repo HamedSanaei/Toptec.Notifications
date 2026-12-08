@@ -54,7 +54,7 @@ jobs:
 
       - name: Build consumer sample from packages
         run: |
-          dotnet restore samples/Consumer/Consumer.csproj
+          dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
           dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
 
       - name: Generate idempotent SQL migration artifact

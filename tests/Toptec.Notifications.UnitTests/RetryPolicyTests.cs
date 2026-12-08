@@ -27,6 +27,23 @@ public sealed class RetryPolicyTests
     }
 
     [Fact]
+    public void Retry_policy_saturates_without_overflow_for_large_values()
+    {
+        var policy = new RetryPolicy(int.MaxValue, TimeSpan.FromTicks(1), TimeSpan.MaxValue);
+        Assert.Equal(DateTimeOffset.MaxValue, policy.NextAttempt(int.MaxValue - 1,
+            new("TEMP", NotificationErrorKind.Transient), DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void Retry_policy_rejects_invalid_configuration_and_attempt()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RetryPolicy(0, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RetryPolicy(2, TimeSpan.Zero, TimeSpan.FromSeconds(2)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RetryPolicy(2, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _policy.NextAttempt(0, new("TEMP", NotificationErrorKind.Transient), DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
     public void Permanent_and_exhausted_attempts_are_not_retried()
     {
         var now = DateTimeOffset.UtcNow;

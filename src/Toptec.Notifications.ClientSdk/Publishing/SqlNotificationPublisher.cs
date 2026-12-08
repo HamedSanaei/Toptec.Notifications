@@ -52,10 +52,10 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
 
     public SqlNotificationPublisher(
         NotificationsOptions options,
-        ILogger<SqlNotificationPublisher> logger)
+        ILogger<SqlNotificationPublisher>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(logger);
+
 
         options.Validate();
 
@@ -72,7 +72,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
 
         _connectionString = connectionStringBuilder.ConnectionString;
         _sourceSystem = options.SourceSystem;
-        _logger = logger;
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<SqlNotificationPublisher>.Instance;
     }
 
     public async Task<NotificationPublishResult> PublishAsync(

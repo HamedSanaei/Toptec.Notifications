@@ -297,6 +297,34 @@ public sealed class TelegramProviderTests
     }
 
     [Fact]
+    public async Task Http_client_does_not_follow_redirects_that_could_forward_notification_content()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var server = Task.Run(async () =>
+            {
+                using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+                var stream = connection.GetStream();
+                await ReadHttpHeadersAsync(stream, timeout.Token);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{port}/redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), timeout.Token);
+            });
+            using var client = CreateHttpClient();
+            using var response = await client.GetAsync($"http://127.0.0.1:{port}/original", timeout.Token);
+            Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+            await server;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task Http_client_factory_uses_direct_connection_without_proxy()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

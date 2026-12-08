@@ -25,6 +25,7 @@ public sealed class TelegramHttpClientFactory
         var handler = new SocketsHttpHandler
         {
             ConnectTimeout = requestTimeout,
+            AllowAutoRedirect = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         };
 
@@ -206,7 +207,7 @@ internal static class Socks5Connector
         var responseHeader = new byte[4];
         await stream.ReadExactlyAsync(responseHeader.AsMemory(), cancellationToken);
 
-        if (responseHeader[0] != SocksVersion || responseHeader[1] != 0)
+        if (responseHeader[0] != SocksVersion || responseHeader[1] != 0 || responseHeader[2] != 0)
         {
             throw new IOException("The SOCKS5 proxy could not connect to the Telegram API endpoint.");
         }

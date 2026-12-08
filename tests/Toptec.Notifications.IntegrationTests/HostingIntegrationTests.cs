@@ -22,7 +22,6 @@ public sealed class HostingIntegrationTests
     public async Task Disabled_worker_does_not_connect_and_registration_is_idempotent()
     {
         var services = new ServiceCollection();
-        services.AddLogging();
         var builder = services.AddToptecNotifications(o => { o.SourceSystem = "Test"; o.ConnectionString = Unreachable; });
         builder.AddBackgroundProcessing(o => o.Enabled = false).AddBackgroundProcessing(_ => throw new InvalidOperationException());
         builder.AddTelegram(o => o.BotToken = "invalid");
@@ -176,6 +175,115 @@ public sealed class HostingIntegrationTests
         {
             await hosted.StopAsync(CancellationToken.None);
         }
+    }
+
+    [SqlServerFact]
+    public async Task Shutdown_persists_provider_acknowledgement_received_during_cancellation()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddToptecNotifications(o => { o.SourceSystem = "Test"; o.ConnectionString = database.ConnectionString; })
+            .AddBackgroundProcessing(o => o.PollingInterval = TimeSpan.FromMilliseconds(50));
+        var sender = new AcknowledgeOnCancellationSender();
+        services.AddSingleton<INotificationChannelSender>(sender);
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<INotificationPublisher>();
+        var result = await publisher.PublishAsync(new NotificationMessage
+        {
+            Channel = NotificationChannel.Telegram,
+            Content = new TextContent("test"),
+            IdempotencyKey = "stop-ack"
+        });
+        Assert.Equal(NotificationPublishStatus.Queued, result.Status);
+        var hosted = provider.GetRequiredService<IHostedService>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await hosted.StartAsync(timeout.Token);
+        try
+        {
+            await sender.Started.Task.WaitAsync(timeout.Token);
+        }
+        finally
+        {
+            await hosted.StopAsync(timeout.Token);
+        }
+        await using var context = database.CreateDbContext();
+        var row = await context.OutboxMessages.AsNoTracking().SingleAsync(timeout.Token);
+        Assert.Equal(NotificationOutboxStatus.Sent, row.Status);
+        Assert.Equal("ack-at-shutdown", row.ProviderMessageId);
+    }
+
+    private sealed class AcknowledgeOnCancellationSender : INotificationChannelSender
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public NotificationChannel Channel => NotificationChannel.Telegram;
+        public async Task<NotificationDeliveryResult> SendAsync(NotificationEnvelope notification, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Model a provider acknowledgment racing with host shutdown.
+            }
+            return NotificationDeliveryResult.Success("ack-at-shutdown");
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Wrapped_sql_error_retries_processing_cycle()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        Microsoft.Data.SqlClient.SqlException sqlError;
+        await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "THROW 51001, 'Simulated transient claim failure', 1;";
+            sqlError = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => command.ExecuteNonQueryAsync());
+        }
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddToptecNotifications(o => { o.SourceSystem = "Test"; o.ConnectionString = database.ConnectionString; })
+            .AddBackgroundProcessing(o => o.PollingInterval = TimeSpan.FromMilliseconds(50));
+        var store = new WrappedErrorStore(sqlError);
+        services.AddSingleton<INotificationOutboxStore>(store);
+        await using var provider = services.BuildServiceProvider();
+        var hosted = provider.GetRequiredService<IHostedService>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await hosted.StartAsync(timeout.Token);
+        try
+        {
+            await store.Recovered.Task.WaitAsync(timeout.Token);
+            Assert.False(((BackgroundService)hosted).ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await hosted.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private sealed class WrappedErrorStore(Microsoft.Data.SqlClient.SqlException sqlError) : INotificationOutboxStore
+    {
+        private int _calls;
+        public TaskCompletionSource Recovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<IReadOnlyList<ClaimedNotification>> ClaimAsync(int batchSize, TimeSpan leaseDuration, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                throw new InvalidOperationException("Simulated EF wrapper", sqlError);
+            }
+            Recovered.TrySetResult();
+            return Task.FromResult<IReadOnlyList<ClaimedNotification>>([]);
+        }
+        public Task<bool> MarkSentAsync(Guid notificationId, Guid lockToken, string? providerMessageId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ScheduleRetryAsync(Guid notificationId, Guid lockToken, NotificationErrorClassification error, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> MoveToDeadLetterAsync(Guid notificationId, Guid lockToken, NotificationErrorClassification error, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class TransientSender : INotificationChannelSender

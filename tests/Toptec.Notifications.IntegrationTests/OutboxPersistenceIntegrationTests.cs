@@ -17,6 +17,7 @@ namespace Toptec.Notifications.IntegrationTests;
 
 public sealed class OutboxPersistenceIntegrationTests
 {
+
     [SqlServerFact]
     public async Task Versioned_migration_script_is_idempotent()
     {
@@ -302,6 +303,28 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Null(persisted.LockToken);
         Assert.Null(persisted.LockedUntil);
         Assert.Null(persisted.NextAttemptAt);
+    }
+
+    [SqlServerFact]
+    public async Task Expired_lease_cannot_finalize_any_state_before_reclaim()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        var publisher = CreatePublisher(database.ConnectionString);
+        await publisher.PublishAsync(CreateMessage("lease-fence", "Lease fence."));
+        await using var context = database.CreateDbContext();
+        var store = new SqlServerNotificationOutboxStore(context);
+        var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+        await context.OutboxMessages.Where(x => x.Id == claim.Envelope.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LockedUntil,
+                (DateTimeOffset?)DateTimeOffset.UtcNow.AddMinutes(-1)));
+        var error = new NotificationErrorClassification("TEMP", NotificationErrorKind.Transient);
+        Assert.False(await store.MarkSentAsync(claim.Envelope.Id, claim.LockToken));
+        Assert.False(await store.ScheduleRetryAsync(claim.Envelope.Id, claim.LockToken, error, DateTimeOffset.UtcNow.AddMinutes(1)));
+        Assert.False(await store.MoveToDeadLetterAsync(claim.Envelope.Id, claim.LockToken, error));
+        var reclaimed = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+        Assert.NotEqual(claim.LockToken, reclaimed.LockToken);
+        Assert.True(await store.MarkSentAsync(reclaimed.Envelope.Id, reclaimed.LockToken));
     }
 
     [SqlServerFact]

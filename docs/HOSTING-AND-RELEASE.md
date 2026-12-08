@@ -78,7 +78,7 @@ services.AddToptecNotifications(o =>
 
 ## رفتار Retry و Lease
 
-Claim در موج‌های حداکثر MaxConcurrency انجام می‌شود تا پیام‌ها با Lease فعال در صف محلی منتظر نمانند. هر پیام Scope مستقل دیتابیس دارد؛ DbContext بین Taskهای هم‌زمان مشترک نیست. CancellationToken مرتبط با Shutdown و پایان Lease از ارسال دیرهنگام جلوگیری می‌کند. تغییر وضعیت با LockToken انجام می‌شود و Lease منقضی شده توسط Claim بعدی بازیابی می‌شود.
+Claim در موج‌های حداکثر MaxConcurrency انجام می‌شود تا پیام‌ها با Lease فعال در صف محلی منتظر نمانند. هر پیام Scope مستقل دیتابیس دارد؛ DbContext بین Taskهای هم‌زمان مشترک نیست. مهلت ارسال از زمان سپری‌شده یکنواخت (Stopwatch) پس از شروع Claim محاسبه می‌شود، نه اختلاف ساعت UTC میزبان و SQL Server. در Shutdown ارسال جدید لغو می‌شود، ولی نتیجه‌ای که Provider بالفعل تأیید کرده تا پایان Lease فرصت ثبت دارد. Host مطابق ShutdownTimeout خود منتظر می‌ماند؛ قطع اجباری همچنان ممکن است. تغییر وضعیت با LockToken انجام می‌شود و Lease منقضی شده توسط Claim بعدی بازیابی می‌شود.
 
 Retry از تأخیر نمایی استفاده می‌کند: InitialDelay × 2^(AttemptCount-1) تا سقف MaxDelay. RetryAfter اعلام‌شده توسط Provider اگر بزرگ‌تر باشد بر سقف محلی اولویت دارد. در خطای دائمی یا رسیدن به MaxAttempts، پیام به DeadLetter می‌رود. در صورت ارسال موفق به Telegram و قطع فرآیند پیش از ثبت Sent، امکان ارسال تکراری باقی است؛ تضمین At-Least-Once است.
 
@@ -90,7 +90,7 @@ dotnet build Toptec.Notifications.sln -c Release --no-restore
 dotnet test Toptec.Notifications.sln -c Release --no-build
 dotnet pack Toptec.Notifications.sln -c Release --no-build -o artifacts/packages
 python scripts/verify-packages.py artifacts/packages
-dotnet restore samples/Consumer/Consumer.csproj
+dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
 dotnet build samples/Consumer/Consumer.csproj -c Release --no-restore
 dotnet tool restore
 dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infrastructure --framework net8.0 --configuration Release --no-build --output artifacts/packages/notifications-migration-0.1.0.sql
@@ -99,3 +99,14 @@ dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infr
 برای اجرای Integration Test واقعی، TOPTEC_NOTIFICATIONS_TEST_CONNECTION_STRING باید به SQL Server تستی با مجوز ایجاد و حذف دیتابیس‌های موقت اشاره کند. Pipelineهای GitHub و GitLab از SQL Server موقت CI استفاده می‌کنند و پنج NuGet Package و SQL Script را به‌عنوان Artifact نگه می‌دارند. اعتبارنامه SQL در CI صرفاً برای Container موقت تست است و برای محیط واقعی قابل استفاده نیست.
 
 این مرحله آماده‌سازی انتشار است، نه انتشار در Registry تولید یا اتصال واقعی Insurance AI. ارسال زنده Telegram به مقصد واقعی آزمایش نشده؛ تست‌های Provider از Transport آزمایشی استفاده می‌کنند. موفقیت Pipeline راه‌دور باید پس از Push از نتیجه Jobها تأیید شود.
+
+## بازبینی نهایی و Hardening
+
+- ثبت Sent، RetryScheduled و DeadLetter فقط با LockToken معتبر و Lease منقضی‌نشده بر اساس ساعت SQL Server امکان‌پذیر است.
+- خطای SQL که EF Core در Exception دیگری پوشانده است نیز در مرز چرخه تشخیص داده می‌شود. شکست Rollback نباید خطای اصلی را پنهان کند (EventId 1701).
+- RetryPolicy پارامتر نامعتبر را رد کرده و برای تأخیرهای بسیار بزرگ از محاسبه اشباع‌شونده بدون سرریز استفاده می‌کند.
+- در نبود ILogger در DI ساده، Publisher از NullLogger استفاده می‌کند؛ در Host عادی Logger همان Host تزریق می‌شود.
+- Telegram HTTP redirect خودکار ندارد تا درخواست به مقصد ثانویه منتقل نشود.
+- نمونه NuGet از Package Source Mapping و Cache جداگانه استفاده می‌کند. برای آزمون محلی تکراری با نسخه یکسان، مسیر Cache تازه انتخاب شود.
+- پردازشگر نسخه فعلی همه پیام‌های Outbox دیتابیس را Claim می‌کند. هر دیتابیس Notifications باید متعلق به یک مصرف‌کننده یا Replicaهای هم‌پیکربندی باشد؛ اشتراک یک Outbox بین مصرف‌کنندگان دارای Bot/DefaultChatId متفاوت پشتیبانی نمی‌شود.
+- ارسال خارجی کماکان At-Least-Once است. تست‌ها از SQL Server تستی و Provider/Transport آزمایشی استفاده می‌کنند؛ ارسال واقعی به Telegram تولید تأیید نشده است.

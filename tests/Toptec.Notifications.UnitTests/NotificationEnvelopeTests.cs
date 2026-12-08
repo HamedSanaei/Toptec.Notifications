@@ -91,6 +91,22 @@ public sealed class NotificationEnvelopeTests
     }
 
     [Fact]
+    public void Create_rejects_a_missing_channel()
+    {
+        var message = new NotificationMessage
+        {
+            Content = new TextContent("Test notification."),
+            IdempotencyKey = "test-notification"
+        };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            NotificationEnvelope.Create(
+                message,
+                new SourceSystem("InsuranceAI"),
+                DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
     public void Create_rejects_missing_content()
     {
         var message = CreateMessage() with { Content = null! };

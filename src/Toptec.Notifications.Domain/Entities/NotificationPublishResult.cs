@@ -49,7 +49,7 @@ public sealed record NotificationPublishResult
         return new NotificationPublishResult(
             NotificationPublishStatus.Failed,
             notificationId: null,
-            NormalizeOptional(errorCode, nameof(errorCode)));
+            NormalizeErrorCode(errorCode, nameof(errorCode)));
     }
 
     public static NotificationPublishResult IdempotencyConflict(
@@ -76,7 +76,7 @@ public sealed record NotificationPublishResult
             throw new ArgumentNullException(parameterName);
         }
 
-        if (value == Guid.Empty)
+        if (value is Guid id && id == Guid.Empty)
         {
             throw new ArgumentException(
                 "Notification identifier cannot be empty.",
@@ -84,7 +84,7 @@ public sealed record NotificationPublishResult
         }
     }
 
-    private static string? NormalizeOptional(string? value, string parameterName)
+    private static string? NormalizeErrorCode(string? value, string parameterName)
     {
         if (value is null)
         {
@@ -92,6 +92,24 @@ public sealed record NotificationPublishResult
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        return value.Trim();
+
+        var normalized = value.Trim();
+
+        if (!IsMachineReadableErrorCode(normalized))
+        {
+            throw new ArgumentException(
+                "Error code must contain only ASCII letters, digits, dots, hyphens or underscores.",
+                parameterName);
+        }
+
+        return normalized;
+    }
+
+    private static bool IsMachineReadableErrorCode(string value)
+    {
+        return char.IsAsciiLetterOrDigit(value[0])
+            && value.All(character =>
+                char.IsAsciiLetterOrDigit(character)
+                || character is '.' or '-' or '_');
     }
 }

@@ -21,6 +21,12 @@ public sealed class DependencyRulesTests
     }
 
     [Fact]
+    public void Domain_has_no_NuGet_package_references()
+    {
+        Assert.Empty(ReadPackageReferences("Toptec.Notifications.Domain"));
+    }
+
+    [Fact]
     public void Application_depends_only_on_domain()
     {
         AssertProjectReferences(

@@ -3,7 +3,7 @@ namespace Toptec.Notifications.Domain.ValueObjects;
 /// <summary>
 /// Identifies the schema version used to represent notification content.
 /// </summary>
-public readonly record struct PayloadVersion
+public sealed record PayloadVersion
 {
     public const int CurrentVersion = 1;
 

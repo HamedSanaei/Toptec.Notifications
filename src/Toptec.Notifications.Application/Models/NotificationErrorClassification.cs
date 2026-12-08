@@ -19,7 +19,7 @@ public sealed record NotificationErrorClassification
         NotificationErrorKind kind,
         TimeSpan? retryAfter = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+        ErrorCode = NormalizeErrorCode(errorCode);
 
         if (!Enum.IsDefined(typeof(NotificationErrorKind), kind))
         {
@@ -37,8 +37,26 @@ public sealed record NotificationErrorClassification
                 "Retry delay must be greater than zero.");
         }
 
-        ErrorCode = errorCode.Trim();
         Kind = kind;
         RetryAfter = retryAfter;
+    }
+
+    private static string NormalizeErrorCode(string errorCode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+
+        var normalized = errorCode.Trim();
+
+        if (!char.IsAsciiLetterOrDigit(normalized[0])
+            || normalized.Any(character =>
+                !char.IsAsciiLetterOrDigit(character)
+                && character is not ('.' or '-' or '_')))
+        {
+            throw new ArgumentException(
+                "Error code must contain only ASCII letters, digits, dots, hyphens or underscores.",
+                nameof(errorCode));
+        }
+
+        return normalized;
     }
 }

@@ -16,9 +16,9 @@
 
 مدل ورودی عمومی برای درخواست اعلان است و مطابق نمونه مستند Fluent Integration ساخته می‌شود:
 
-- Channel: کانال مقصد.
-- Content: محتوای مستقل از Channel؛ در نسخه اول هسته، TextContent ارائه شده است.
-- IdempotencyKey: کلید جلوگیری از ثبت تکراری.
+- Channel: کانال مقصد و اجباری؛ مقدار پیش‌فرض Enum معتبر نیست.
+- Content: محتوای مستقل از Channel و اجباری؛ در نسخه اول هسته، TextContent ارائه شده است.
+- IdempotencyKey: کلید جلوگیری از ثبت تکراری و اجباری.
 - Recipient: مقصد صریح و اختیاری.
 - CorrelationId: شناسه رهگیری اختیاری.
 
@@ -30,9 +30,9 @@ Envelope نمایش تغییرناپذیر پیام برای پردازش و Dis
 
 - شناسه یکتای Notification از نوع Guid.
 - SourceSystem و Channel.
-- Content و Recipient اختیاری.
-- PayloadVersion.
-- IdempotencyKey و CorrelationId اختیاری.
+- Content اجباری و Recipient اختیاری.
+- PayloadVersion و IdempotencyKey اجباری.
+- CorrelationId اختیاری.
 - CreatedAt از نوع DateTimeOffset که هنگام ساخت به UTC تبدیل می‌شود.
 
 نسخه فعلی قرارداد Payload برابر 1 است. نسخه Payload مستقل از نسخه NuGet و نسخه Schema دیتابیس است.
@@ -47,13 +47,14 @@ NotificationContent قابل توسعه است. TextContent متن غیرخال�
 
 ## ۴. قواعد اعتبارسنجی Domain
 
-- SourceSystem، IdempotencyKey، Recipient و CorrelationId در صورت ارائه نباید خالی یا صرفاً whitespace باشند.
+- SourceSystem و IdempotencyKey اجباری‌اند و نباید خالی یا صرفاً whitespace باشند.
+- Recipient و CorrelationId اختیاری‌اند؛ در صورت ارائه نباید خالی یا صرفاً whitespace باشند.
 - فاصله ابتدا و انتهای مقادیر متنی حذف می‌شود؛ حروف IdempotencyKey تغییر Case نمی‌کنند.
-- Channel باید یکی از مقادیر تعریف‌شده باشد.
+- Channel باید یکی از مقادیر تعریف‌شده باشد؛ مقدار پیش‌فرض صفر معتبر نیست.
 - Content باید موجود باشد و TextContent متن غیرخالی داشته باشد.
 - شناسه Envelope نباید Guid.Empty باشد.
 - زمان ایجاد Envelope باید تعیین شده باشد.
-- PayloadVersion باید عددی بزرگ‌تر از صفر باشد.
+- PayloadVersion باید عددی بزرگ‌تر از صفر باشد و مقدار پیش‌فرض نامعتبر ندارد.
 - Domain در این مرحله محدودیت طول وابسته به SQL تعریف نمی‌کند؛ طول ستون‌ها در Task 2 تثبیت می‌شود.
 
 ## ۵. نتیجه Publish
@@ -67,7 +68,7 @@ NotificationPublishResult فقط نتیجه ثبت درخواست در Outbox ر
 | Failed | ثبت Outbox ناموفق بوده است؛ ErrorCode در صورت وجود فقط کد امن و ماشینی است |
 | IdempotencyConflict | کلید یکسان با PayloadHash متفاوت استفاده شده است |
 
-Queued به معنی ارسال موفق Provider نیست. هیچ Exception message یا Secret نباید به‌عنوان ErrorCode برگردانده شود.
+Queued به معنی ارسال موفق Provider نیست. ErrorCode اختیاری باید فقط شامل حروف و ارقام ASCII و جداکننده‌های نقطه، خط تیره یا زیرخط باشد؛ متن Exception، پیام آزاد و Secret نباید به‌عنوان ErrorCode برگردانده شوند.
 
 ## ۶. قراردادهای Application
 
@@ -81,7 +82,7 @@ Queued به معنی ارسال موفق Provider نیست. هیچ Exception mes
 
 ### INotificationErrorClassifier
 
-Exceptionهای Provider را به NotificationErrorClassification مستقل از فناوری تبدیل می‌کند. مدل خطا شامل ErrorCode، نوع Transient یا Permanent و RetryAfter اختیاری است. RetryAfter در صورت ارائه باید مثبت باشد.
+Exceptionهای Provider را به NotificationErrorClassification مستقل از فناوری تبدیل می‌کند. مدل خطا شامل ErrorCode، نوع Transient یا Permanent و RetryAfter اختیاری است. RetryAfter در صورت ارائه باید مثبت باشد. ErrorCode باید کد پایدار و ماشینی باشد، نه متن Exception یا اطلاعات حساس.
 
 ### NotificationDeliveryResult
 

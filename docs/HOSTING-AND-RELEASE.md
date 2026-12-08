@@ -108,5 +108,12 @@ dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infr
 - در نبود ILogger در DI ساده، Publisher از NullLogger استفاده می‌کند؛ در Host عادی Logger همان Host تزریق می‌شود.
 - Telegram HTTP redirect خودکار ندارد تا درخواست به مقصد ثانویه منتقل نشود.
 - نمونه NuGet از Package Source Mapping و Cache جداگانه استفاده می‌کند. برای آزمون محلی تکراری با نسخه یکسان، مسیر Cache تازه انتخاب شود.
-- پردازشگر نسخه فعلی همه پیام‌های Outbox دیتابیس را Claim می‌کند. هر دیتابیس Notifications باید متعلق به یک مصرف‌کننده یا Replicaهای هم‌پیکربندی باشد؛ اشتراک یک Outbox بین مصرف‌کنندگان دارای Bot/DefaultChatId متفاوت پشتیبانی نمی‌شود.
+- Worker فقط پیام‌های SourceSystem ثبت‌شده خود را Claim می‌کند و تغییر وضعیت نیز به همان منبع محدود است. نام منبع باید ثابت، با حروف دقیق یکسان در Replicaهای همان سرویس و متمایز از سایر سرویس‌ها طبق Collation دیتابیس باشد. Replicaهای یک SourceSystem باید Bot/DefaultChatId همسان داشته باشند. در استقرار مشترک، تمام Workerهای قدیمی بدون فیلتر باید پیش از فعال‌سازی منابع جدید متوقف یا به‌روزرسانی شوند.
 - ارسال خارجی کماکان At-Least-Once است. تست‌ها از SQL Server تستی و Provider/Transport آزمایشی استفاده می‌کنند؛ ارسال واقعی به Telegram تولید تأیید نشده است.
+
+## بازبینی تکمیلی
+
+- خطای پیش‌بینی‌نشده Dispatch یک پیام با کد DISPATCH_UNEXPECTED_ERROR طبق سیاست Retry همان پیام مدیریت می‌شود؛ Worker ادامه می‌دهد. خطای واقعی SQL همچنان در مرز چرخه پردازش مدیریت می‌شود.
+- اگر Provider نتیجه موفق همراه شناسه بیش از ۲۵۶ کاراکتر برگرداند، Sent بدون شناسه ثبت می‌شود تا پیام موفق بی‌دلیل تکرار نشود. کد خطای بیش از ۱۲۸ کاراکتر با PROVIDER_ERROR_CODE_INVALID جایگزین می‌شود و نوع و RetryAfter حفظ می‌شوند.
+- EventIdهای 1504 تا 1506 برای این موارد اضافه شده‌اند؛ مقادیر نامعتبر و متن خام Exception وارد Log نمی‌شوند.
+- Enqueue.Timeout مهلت کل عملیات I/O شامل اتصال، درج و خواندن رکورد تکراری است. انقضای مهلت داخلی Failed می‌دهد، ولی لغو توسط فراخواننده OperationCanceledException ایجاد می‌کند. در وضعیت مبهم ثبت، تکرار با همان IdempotencyKey انجام شود.

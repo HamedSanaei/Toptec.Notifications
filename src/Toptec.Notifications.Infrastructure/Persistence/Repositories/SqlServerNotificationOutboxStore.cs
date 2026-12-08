@@ -47,9 +47,12 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             FROM [notifications].[OutboxMessages]
                 WITH (UPDLOCK, READPAST, ROWLOCK, READCOMMITTEDLOCK)
             WHERE
-                [Status] = @Pending
-                OR ([Status] = @RetryScheduled AND [NextAttemptAt] <= @Now)
-                OR ([Status] = @Processing AND [LockedUntil] <= @Now)
+                (@SourceSystem IS NULL OR [SourceSystem] COLLATE Latin1_General_100_BIN2 = @SourceSystem)
+                AND (
+                    [Status] = @Pending
+                    OR ([Status] = @RetryScheduled AND [NextAttemptAt] <= @Now)
+                    OR ([Status] = @Processing AND [LockedUntil] <= @Now)
+                )
             ORDER BY [CreatedAt], [Id]
         )
         UPDATE [Candidates]
@@ -77,13 +80,23 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         """;
 
     private readonly NotificationsDbContext _dbContext;
+    private readonly string? _sourceSystem;
     private readonly ILogger<SqlServerNotificationOutboxStore> _logger;
 
     public SqlServerNotificationOutboxStore(
         NotificationsDbContext dbContext,
         ILogger<SqlServerNotificationOutboxStore>? logger = null)
+        : this(dbContext, logger, null)
+    {
+    }
+
+    public SqlServerNotificationOutboxStore(
+        NotificationsDbContext dbContext,
+        ILogger<SqlServerNotificationOutboxStore>? logger,
+        string? sourceSystem)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        _sourceSystem = sourceSystem is null ? null : new SourceSystem(sourceSystem).Value;
         _dbContext = dbContext;
         _logger = logger ?? NullLogger<SqlServerNotificationOutboxStore>.Instance;
     }
@@ -128,6 +141,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             command.CommandText = ClaimSql;
             command.CommandTimeout = 30;
 
+            AddParameter(command, "@SourceSystem", DbType.String, (object?)_sourceSystem ?? DBNull.Value);
             AddParameter(command, "@BatchSize", DbType.Int32, batchSize);
             AddParameter(command, "@LeaseSeconds", DbType.Int32, leaseSeconds);
             AddParameter(command, "@Pending", DbType.Byte, (byte)NotificationOutboxStatus.Pending);
@@ -300,6 +314,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         var updated = await _dbContext.OutboxMessages
             .Where(message =>
                 message.Id == notificationId
+                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
                 && message.Status == NotificationOutboxStatus.Processing
                 && message.LockToken == lockToken
                 && message.LockedUntil > DateTimeOffset.UtcNow)
@@ -347,6 +362,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         var updated = await _dbContext.OutboxMessages
             .Where(message =>
                 message.Id == notificationId
+                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
                 && message.Status == NotificationOutboxStatus.Processing
                 && message.LockToken == lockToken
                 && message.LockedUntil > DateTimeOffset.UtcNow)
@@ -379,6 +395,7 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         var updated = await _dbContext.OutboxMessages
             .Where(message =>
                 message.Id == notificationId
+                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
                 && message.Status == NotificationOutboxStatus.Processing
                 && message.LockToken == lockToken
                 && message.LockedUntil > DateTimeOffset.UtcNow)

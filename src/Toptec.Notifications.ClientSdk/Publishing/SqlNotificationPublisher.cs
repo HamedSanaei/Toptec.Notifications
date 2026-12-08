@@ -40,7 +40,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     private const string FindExistingSql = """
         SELECT TOP (1) [Id], [PayloadHash]
         FROM [notifications].[OutboxMessages]
-        WHERE [SourceSystem] = @SourceSystem
+        WHERE [SourceSystem] COLLATE Latin1_General_100_BIN2 = @SourceSystem
           AND [Channel] = @Channel
           AND [IdempotencyKey] = @IdempotencyKey;
         """;
@@ -48,6 +48,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     private readonly string _connectionString;
     private readonly string _sourceSystem;
     private readonly int _commandTimeoutSeconds;
+    private readonly TimeSpan _enqueueTimeout;
     private readonly ILogger<SqlNotificationPublisher> _logger;
 
     public SqlNotificationPublisher(
@@ -59,6 +60,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
 
         options.Validate();
 
+        _enqueueTimeout = options.Enqueue.Timeout;
         _commandTimeoutSeconds = Math.Max(
             1,
             (int)Math.Ceiling(options.Enqueue.Timeout.TotalSeconds));
@@ -92,10 +94,14 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         var payloadHash = Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
 
+        cancellationToken.ThrowIfCancellationRequested();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(_enqueueTimeout);
+        var writeToken = budget.Token;
         try
         {
             await using var connection = new SqlConnection(_connectionString);
-            await connection.OpenAsync(cancellationToken);
+            await connection.OpenAsync(writeToken);
 
             try
             {
@@ -104,7 +110,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
                     envelope,
                     payload,
                     payloadHash,
-                    cancellationToken);
+                    writeToken);
 
                 _logger.LogInformation(
                     QueuedEvent,
@@ -121,7 +127,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
                 var existing = await FindExistingAsync(
                     connection,
                     envelope,
-                    cancellationToken);
+                    writeToken);
 
                 if (existing is null)
                 {
@@ -150,8 +156,9 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
                 return NotificationPublishResult.IdempotencyConflict(existing.Value.Id);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw;
         }
         catch (Exception exception)

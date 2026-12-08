@@ -36,6 +36,30 @@ public sealed class IdempotencyCollationIntegrationTests
         Assert.Equal(2, await context.OutboxMessages.CountAsync());
     }
 
+    [SqlServerFact]
+    public async Task Case_variant_source_never_returns_another_sources_notification_id()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        var upper = new SqlNotificationPublisher(new NotificationsOptions
+        {
+            SourceSystem = "SourceA",
+            ConnectionString = database.ConnectionString
+        });
+        var lower = new SqlNotificationPublisher(new NotificationsOptions
+        {
+            SourceSystem = "sourcea",
+            ConnectionString = database.ConnectionString
+        });
+        var first = await upper.PublishAsync(CreateMessage("same"));
+        var second = await lower.PublishAsync(CreateMessage("same"));
+        Assert.Equal(NotificationPublishStatus.Queued, first.Status);
+        // The existing unique index follows the database's source collation.
+        // On a case-insensitive database this fails; on a case-sensitive one it queues.
+        Assert.Contains(second.Status, new[] { NotificationPublishStatus.Queued, NotificationPublishStatus.Failed });
+        Assert.NotEqual(first.NotificationId, second.NotificationId);
+    }
+
     private static NotificationMessage CreateMessage(string idempotencyKey)
     {
         return new NotificationMessage

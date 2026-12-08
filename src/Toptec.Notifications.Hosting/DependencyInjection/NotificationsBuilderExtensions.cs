@@ -27,7 +27,7 @@ public static class NotificationsBuilderExtensions
         configure(options);
         var sdk = (NotificationsOptions)services.Single(x => x.ServiceType == typeof(NotificationsOptions)).ImplementationInstance!;
         services.AddSingleton(options);
-        services.AddNotificationsPersistence(sdk.ConnectionString);
+        services.AddNotificationsPersistence(sdk.ConnectionString, sdk.SourceSystem);
         services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
         services.AddSingleton<IHostedService, NotificationWorker>();
         return builder;

@@ -170,12 +170,37 @@ internal sealed class NotificationWorker(
             }
             else
             {
-                result = await scope.ServiceProvider.GetRequiredService<INotificationDispatcher>().DispatchAsync(message.Envelope, token);
+                var dispatcher = scope.ServiceProvider.GetRequiredService<INotificationDispatcher>();
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    result = await dispatcher.DispatchAsync(message.Envelope, token)
+                        ?? throw new InvalidOperationException("The dispatcher returned no result.");
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // A broken sender must not stop delivery for unrelated messages.
+                    _log.LogError(new EventId(1504, "NotificationDispatchFailed"),
+                        "Notification {NotificationId} dispatch failed. {ExceptionType}", id, ex.GetType().Name);
+                    result = NotificationDeliveryResult.Failure(new("DISPATCH_UNEXPECTED_ERROR", NotificationErrorKind.Transient));
+                }
             }
 
             if (result.Succeeded)
             {
-                if (!await store.MarkSentAsync(id, message.LockToken, result.ProviderMessageId, persistenceToken))
+                var providerMessageId = result.ProviderMessageId;
+                if (providerMessageId?.Length > 256)
+                {
+                    // Delivery has already succeeded. Do not retry merely because metadata cannot fit.
+                    _log.LogWarning(new EventId(1505, "ProviderMessageIdRejected"),
+                        "Notification {NotificationId} provider identifier exceeds the storage limit.", id);
+                    providerMessageId = null;
+                }
+                if (!await store.MarkSentAsync(id, message.LockToken, providerMessageId, persistenceToken))
                 {
                     LogClaimLost(id);
                 }
@@ -183,6 +208,12 @@ internal sealed class NotificationWorker(
             }
 
             var error = result.Error!;
+            if (error.ErrorCode.Length > 128)
+            {
+                _log.LogWarning(new EventId(1506, "ProviderErrorCodeRejected"),
+                    "Notification {NotificationId} provider error code exceeds the storage limit.", id);
+                error = new NotificationErrorClassification("PROVIDER_ERROR_CODE_INVALID", error.Kind, error.RetryAfter);
+            }
             var retry = new RetryPolicy(options.Retry.MaxAttempts, options.Retry.InitialDelay, options.Retry.MaxDelay);
             var next = retry.NextAttempt(message.AttemptCount, error, DateTimeOffset.UtcNow);
             if (next is { } when)

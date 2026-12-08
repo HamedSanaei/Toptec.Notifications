@@ -28,17 +28,17 @@ public sealed class NotificationsOptions
         _ = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString);
 
         if (Enqueue.Timeout <= TimeSpan.Zero
-            || Enqueue.Timeout.TotalSeconds > int.MaxValue)
+            || Enqueue.Timeout.TotalMilliseconds > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(Enqueue.Timeout),
-                "Outbox command timeout must be positive and fit in an Int32 number of seconds.");
+                "Outbox enqueue timeout must be positive and fit in an Int32 number of milliseconds.");
         }
     }
 }
 
 /// <summary>
-/// SQL command settings for the synchronous Outbox write boundary.
+/// Time budget for the complete asynchronous Outbox write boundary.
 /// </summary>
 public sealed class EnqueueOptions
 {

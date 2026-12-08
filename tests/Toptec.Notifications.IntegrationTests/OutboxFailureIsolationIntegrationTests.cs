@@ -13,6 +13,48 @@ namespace Toptec.Notifications.IntegrationTests;
 public sealed class OutboxFailureIsolationIntegrationTests
 {
     [SqlServerFact]
+    public async Task Enqueue_budget_limits_slow_insert_and_preserves_caller_cancellation()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        await using (var connection = new SqlConnection(database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER [notifications].[TR_OutboxMessages_SlowInsert]
+                ON [notifications].[OutboxMessages] AFTER INSERT
+                AS
+                BEGIN
+                    WAITFOR DELAY '00:00:08';
+                END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        var options = new NotificationsOptions
+        {
+            SourceSystem = "TimeoutTests",
+            ConnectionString = database.ConnectionString
+        };
+        options.Enqueue.Timeout = TimeSpan.FromMilliseconds(250);
+        var publisher = new SqlNotificationPublisher(options);
+        var message = new NotificationMessage
+        {
+            Channel = NotificationChannel.Telegram,
+            Content = new TextContent("timeout"),
+            IdempotencyKey = "timeout"
+        };
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var result = await publisher.PublishAsync(message);
+        Assert.Equal(NotificationPublishStatus.Failed, result.Status);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Elapsed: {sw.Elapsed}");
+        options.Enqueue.Timeout = TimeSpan.FromSeconds(10);
+        publisher = new SqlNotificationPublisher(options);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publisher.PublishAsync(message, cancellation.Token));
+    }
+
+    [SqlServerFact]
     public async Task Failed_outbox_write_does_not_rollback_the_consumer_transaction()
     {
         await using var database = await SqlServerDatabase.CreateAsync();

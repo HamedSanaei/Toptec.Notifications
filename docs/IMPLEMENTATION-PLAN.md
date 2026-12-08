@@ -106,3 +106,10 @@
 - [ ] پنج Package با نسخه یکسان تولید شوند.
 - [ ] Consumer Sample فقط دو Package رسمی را مستقیماً Reference کند.
 - [ ] Pipeline تمام مراحل اعتبارسنجی را با موفقیت اجرا کند.
+
+## پیگیری تسک‌ها در GitHub
+
+- [Task 1 — Project Foundation & Core Contracts](https://github.com/HamedSanaei/Toptec.Notifications/issues/1)
+- [Task 2 — Outbox & Persistence](https://github.com/HamedSanaei/Toptec.Notifications/issues/2)
+- [Task 3 — Telegram Provider](https://github.com/HamedSanaei/Toptec.Notifications/issues/3)
+- [Task 4 — Hosting, DI & Release Readiness](https://github.com/HamedSanaei/Toptec.Notifications/issues/4)

@@ -100,12 +100,12 @@ flowchart TB
 
 Infrastructure به EF Core وابسته است؛ بنابراین نسخه EF Core باید با Target سازگار باشد:
 
-| Target | EF Core |
-|---|---|
-| net8.0 | EF Core 8.x |
-| net10.0 | EF Core 10.x |
+| Target | EF Core SQL Server | EF Core Design |
+|---|---|---|
+| net8.0 | 8.0.34 | 8.0.34 |
+| net10.0 | 10.0.15 | 10.0.15 |
 
-EF Core 10 برای net10.0 استفاده می‌شود و نباید به خروجی net8.0 وارد شود. نسخه دقیق Patch وابستگی‌ها باید در زمان پیاده‌سازی و CI تثبیت شود.
+EF Core 10 فقط برای net10.0 و EF Core 8 فقط برای net8.0 Restore می‌شود. Package مربوط به EF Core Design در Infrastructure با PrivateAssets=all تعریف شده و Dependency زمان اجرا برای مصرف‌کننده ایجاد نمی‌کند. ابزار dotnet-ef با نسخه 8.0.34 در فایل .config/dotnet-tools.json تثبیت شده است تا Migration و SQL Script از Target net8.0 تولید شوند؛ همان Migration در هر دو Target Build و تست می‌شود.
 
 ClientSdk از EF Core استفاده نمی‌کند و برای SQL از ADO.NET و Microsoft.Data.SqlClient استفاده می‌کند. Telegram.Bot فقط در Infrastructure قرار دارد.
 

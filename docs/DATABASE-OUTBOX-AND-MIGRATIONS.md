@@ -55,30 +55,36 @@ flowchart TB
 
 ## ۴. جدول OutboxMessages
 
-ساختار زیر مدل منطقی پیشنهادی نسخه اول است. نوع دقیق SQL و طول فیلدها باید در Entity Configuration و Migration تثبیت شود.
+ساختار نسخه اول در EF Entity Configuration و Migration تثبیت شده است:
 
-| ستون | کاربرد |
-|---|---|
-| Id | شناسه یکتای پیام |
-| SourceSystem | نام سیستم ثبت‌کننده، مانند InsuranceAI |
-| Channel | کانال مقصد |
-| Recipient | مقصد صریح؛ در صورت خالی بودن Default Chat ID قابل استفاده است |
-| Payload | محتوای سریال‌شده پیام |
-| PayloadVersion | نسخه قرارداد Payload |
-| PayloadHash | Hash محتوا برای تشخیص تعارض Idempotency |
-| IdempotencyKey | کلید جلوگیری از ثبت تکراری |
-| CorrelationId | شناسه رهگیری |
-| Status | وضعیت پردازش |
-| AttemptCount | تعداد تلاش‌های ارسال |
-| NextAttemptAt | زمان مجاز تلاش بعدی |
-| LockedUntil | زمان انقضای Lease |
-| LockToken | شناسه مالک Claim |
-| CreatedAt | زمان ثبت |
-| UpdatedAt | زمان آخرین تغییر |
-| SentAt | زمان ارسال موفق |
-| LastErrorCode | کد آخرین خطا |
-| LastError | توضیح پالایش‌شده آخرین خطا |
-| ProviderMessageId | شناسه پیام برگشتی از Provider |
+| ستون | نوع SQL | محدودیت / کاربرد |
+|---|---|---|
+| Id | uniqueidentifier | کلید اصلی؛ شناسه یکتای پیام |
+| SourceSystem | nvarchar(128) | سیستم ثبت‌کننده |
+| Channel | tinyint | مقدار عددی NotificationChannel |
+| Recipient | nvarchar(512) NULL | مقصد صریح |
+| Payload | nvarchar(max) | JSON نسخه‌دار محتوا و metadata مرتبط |
+| PayloadVersion | int | نسخه قرارداد Payload؛ بزرگ‌تر از صفر |
+| PayloadHash | char(64) | SHA-256 به‌صورت Hex برای مقایسه Idempotency |
+| IdempotencyKey | nvarchar(256) | کلید حساس به Case |
+| CorrelationId | nvarchar(128) NULL | شناسه رهگیری |
+| Status | tinyint | وضعیت چرخه عمر؛ مقادیر 1 تا 5 |
+| AttemptCount | int | تعداد Claimها؛ مقدار اولیه صفر |
+| NextAttemptAt | datetimeoffset(7) NULL | زمان مجاز تلاش بعدی |
+| LockedUntil | datetimeoffset(7) NULL | پایان Lease پردازشگر |
+| LockToken | uniqueidentifier NULL | مالکیت Claim جاری |
+| CreatedAt | datetimeoffset(7) | زمان ثبت UTC |
+| UpdatedAt | datetimeoffset(7) | زمان آخرین تغییر UTC |
+| SentAt | datetimeoffset(7) NULL | زمان پذیرش موفق توسط Provider |
+| LastErrorCode | nvarchar(128) NULL | کد امن و ماشینی آخرین خطا |
+| LastError | nvarchar(2048) NULL | توضیح پالایش‌شده؛ بدون Secret |
+| ProviderMessageId | nvarchar(256) NULL | شناسه برگشتی Provider |
+
+Payload با قرارداد JSON ثابت و مستقل از Provider ذخیره می‌شود. در نسخه فعلی فقط TextContent پشتیبانی می‌شود. Hash از نسخه Payload، نوع و متن Content، Recipient و CorrelationId ساخته می‌شود؛ بنابراین تغییر هرکدام از این مقادیر با IdempotencyKey یکسان، تعارض محسوب می‌شود.
+
+IdempotencyKey با Collation برابر Latin1_General_100_BIN2 ذخیره می‌شود تا رفتار Case-sensitive قرارداد Domain در دیتابیس نیز حفظ شود. Unique Index با نام UX_OutboxMessages_Idempotency ترکیب SourceSystem، Channel و IdempotencyKey را یکتا می‌کند. Index پردازش با نام IX_OutboxMessages_Claim مسیر انتخاب پیام‌های قابل Claim را پوشش می‌دهد.
+
+Check Constraintها مقادیر Channel و Status، مثبت بودن PayloadVersion، غیرمنفی بودن AttemptCount و سازگاری LockToken/LockedUntil با Processing و NextAttemptAt با RetryScheduled را در سطح دیتابیس تضمین می‌کنند.
 
 توکن ربات، رمز Proxy و Connection String نباید در Payload یا ستون‌های Outbox ذخیره شوند.
 
@@ -89,9 +95,9 @@ flowchart TB
 1. Migration History نشان می‌دهد کدام Migrationهای EF Core روی دیتابیس اعمال شده‌اند.
 2. SchemaVersions نسخه منطقی Schema مورد انتظار Notifications را نگهداری می‌کند.
 
-در نسخه اول، SchemaVersion اولیه برابر 1 است. Hosting در Startup مقدار ثبت‌شده را با نسخه‌های پشتیبانی‌شده خود مقایسه می‌کند.
+جدول SchemaVersions شامل Component به‌عنوان کلید اصلی، Version و UpdatedAt است. Migration اولیه رکورد Toptec.Notifications با Version برابر 1 را درج می‌کند. نسخه Schema مستقل از Product/NuGet و Payload Version است.
 
-جدول تاریخچه EF Core نیز در Schema اختصاصی notifications قرار می‌گیرد.
+جدول تاریخچه EF Core با نام ثابت __EFMigrationsHistory در Schema اختصاصی notifications قرار می‌گیرد. نام Schema و جدول History در DbContext و تنظیمات EF ثابت است و از مصرف‌کننده دریافت نمی‌شود.
 
 ## ۶. وضعیت‌های پیام
 
@@ -108,25 +114,27 @@ stateDiagram-v2
     DeadLetter --> [*]
 ~~~
 
-| وضعیت | توضیح |
-|---|---|
-| Pending | آماده پردازش |
-| Processing | توسط یک پردازشگر Claim شده |
-| RetryScheduled | ارسال ناموفق موقت و زمان تلاش بعدی مشخص شده |
-| Sent | Provider ارسال را پذیرفته است |
-| DeadLetter | پیام با خطای دائمی یا اتمام تلاش قابل ارسال نیست |
+| وضعیت | مقدار ذخیره‌شده | توضیح |
+|---|---:|---|
+| Pending | 1 | آماده پردازش |
+| Processing | 2 | توسط یک پردازشگر Claim شده و Lease فعال دارد |
+| RetryScheduled | 3 | ارسال ناموفق موقت و زمان تلاش بعدی مشخص شده |
+| Sent | 4 | Provider ارسال را پذیرفته است |
+| DeadLetter | 5 | پیام با خطای دائمی یا اتمام تلاش قابل ارسال نیست |
+
+مقادیر عددی Enum قرارداد دیتابیس هستند و نباید در نسخه‌های بعدی جابه‌جا شوند. Check Constraintها همین بازه را enforce می‌کنند.
 
 ## ۷. Idempotency
 
-Unique Index باید ترکیب SourceSystem، Channel و IdempotencyKey را یکتا کند.
+Unique Index با نام UX_OutboxMessages_Idempotency ترکیب SourceSystem، Channel و IdempotencyKey را یکتا می‌کند. ستون IdempotencyKey از Collation دودویی Latin1_General_100_BIN2 استفاده می‌کند تا Case-sensitive بودن قرارداد Domain حفظ شود.
 
-رفتار مورد انتظار:
+ClientSdk ابتدا Insert انجام می‌دهد و Unique Constraint دیتابیس مرجع نهایی رقابت هم‌زمان است. در صورت خطای Duplicate Key، رکورد موجود خوانده و PayloadHash مقایسه می‌شود:
 
 - کلید جدید: ثبت پیام و بازگرداندن Queued.
 - کلید موجود با PayloadHash یکسان: بازگرداندن AlreadyExists.
 - کلید موجود با PayloadHash متفاوت: بازگرداندن IdempotencyConflict.
 
-این کنترل باید در دیتابیس نیز تضمین شود؛ صرفاً بررسی قبل از Insert در کد کافی نیست، چون چند درخواست هم‌زمان ممکن است از بررسی عبور کنند.
+PayloadHash از JSON پایدار شامل PayloadVersion، نوع و متن Content، Recipient و CorrelationId محاسبه می‌شود. بنابراین بررسی صرفاً در حافظه یا قبل از Insert انجام نمی‌شود و Unique Index از Race Condition جلوگیری می‌کند.
 
 ## ۸. Claim اتمیک و Lease
 
@@ -148,17 +156,20 @@ sequenceDiagram
 
 قواعد ضروری:
 
-- Claim و تغییر وضعیت اولیه در یک تراکنش کوتاه انجام شود.
-- ارسال HTTP به Telegram داخل تراکنش دیتابیس انجام نشود.
-- هر Claim یک LockToken مستقل داشته باشد.
-- Update نتیجه فقط با LockToken معتبر انجام شود.
-- پیام Processing با Lease منقضی‌شده دوباره قابل Claim باشد.
-- در پردازش‌های طولانی، تمدید Lease در صورت نیاز پیش‌بینی شود.
-- از قفل‌گذاری مناسب SQL Server برای جلوگیری از Claim هم‌زمان استفاده شود.
+- Claim با یک دستور UPDATE اتمیک و CTE انجام می‌شود؛ انتخاب و تغییر وضعیت پیام از هم جدا نیستند.
+- هر Claim داخل یک Transaction کوتاه انجام می‌شود و پیش از UPDATE یک Application Lock انحصاری و مشترک بین Replicaها می‌گیرد؛ این قفل فقط رقابت بین Batchهای Claim را سریالی می‌کند و پس از ثبت Claim آزاد می‌شود.
+- Query از UPDLOCK، READPAST، ROWLOCK و READCOMMITTEDLOCK استفاده می‌کند تا پردازشگرها ردیف‌های قفل‌شده را رد کنند و با RCSI نیز سازگار بماند.
+- زمان فعلی و پایان Lease از ساعت UTC دیتابیس محاسبه می‌شود.
+- هر Claim یک LockToken جدید و مستقل دارد و AttemptCount را یک واحد افزایش می‌دهد.
+- Update نتیجه فقط با ترکیب Id، Status=Processing و LockToken معتبر انجام می‌شود؛ نتیجه Claim قدیمی پس از Reclaim دیگر قابل ثبت نیست.
+- پیام Processing با LockedUntil منقضی‌شده دوباره قابل Claim است و LockToken جدید دریافت می‌کند.
+- RetryScheduled فقط وقتی NextAttemptAt فرا رسیده باشد قابل Claim است.
+- در پردازش‌های طولانی، تمدید Lease در صورت نیاز باید در Taskهای پردازش پیاده‌سازی شود.
+- ارسال HTTP به Provider داخل تراکنش Claim یا دیتابیس انجام نمی‌شود.
 
 ## ۹. تراکنش مستقل از فروش
 
-Outbox Write در ClientSdk با Connection و تراکنش مستقل انجام می‌شود. این تراکنش با تراکنش فروش مشترک نیست.
+Outbox Write در ClientSdk با یک SqlConnection مستقل و با Enlist=false انجام می‌شود؛ بنابراین حتی در صورت وجود TransactionScope در مصرف‌کننده، Connection ثبت اعلان به تراکنش کسب‌وکار Enlist نمی‌شود. هر INSERT یک دستور مستقل و Atomic در SQL Server است و ClientSdk هیچ Retry یا Recovery خودکاری برای آن اجرا نمی‌کند.
 
 ~~~mermaid
 flowchart LR
@@ -212,7 +223,7 @@ Retry ثبت Outbox در ClientSdk از Retry ارسال Telegram جداست.
 
 هیچ Worker CLI و دستور migrate در نسخه اول وجود ندارد.
 
-Pipeline Notifications از Migrationهای Infrastructure یک SQL Script نسخه‌دار و Idempotent تولید می‌کند؛ برای مثال:
+Pipeline Notifications از Migrationهای Infrastructure یک SQL Script نسخه‌دار و Idempotent تولید می‌کند. Artifact نسخه اول در مسیر زیر قرار دارد:
 
 ~~~text
 artifacts/
@@ -220,7 +231,9 @@ artifacts/
     └── notifications-migration-0.1.0.sql
 ~~~
 
-Deployment پروژه مصرف‌کننده این Script را روی دیتابیس خودش اجرا می‌کند.
+Script با EF Core migrations script و گزینه Idempotent تولید شده است. اجرای دوباره آن با بررسی MigrationId در notifications.__EFMigrationsHistory ایمن است؛ در اجرای اول Schema، History، OutboxMessages، SchemaVersions و Indexها ایجاد و SchemaVersion اولیه ثبت می‌شود.
+
+Deployment پروژه مصرف‌کننده این Script را روی دیتابیس خودش اجرا می‌کند. Script به‌صورت Integration Test دو بار متوالی روی SQL Server اجرا می‌شود تا Idempotency واقعی آن بررسی شود.
 
 ### مسیر Migration
 
@@ -261,12 +274,12 @@ Hosting در شروع پردازش:
 
 ## ۱۵. معیار پذیرش دیتابیس
 
-- [ ] Schema در تمام محیط‌ها notifications باشد.
-- [ ] ClientSdk هیچ Migrationای اجرا نکند.
-- [ ] Migration فقط در Infrastructure نگهداری شود.
-- [ ] Script نسخه‌دار در CI تولید شود.
-- [ ] SchemaVersions و EF Migration History قابل بررسی باشند.
-- [ ] Claim در اجرای چند Replica اتمیک باشد.
-- [ ] LockToken در Update نتیجه بررسی شود.
-- [ ] ارسال Telegram داخل Transaction دیتابیس نباشد.
-- [ ] خطای Outbox باعث Rollback فروش نشود.
+- [x] Schema در تمام محیط‌ها notifications باشد.
+- [x] ClientSdk هیچ Migrationای اجرا نکند.
+- [x] Migration فقط در Infrastructure نگهداری شود.
+- [x] Script نسخه‌دار و Idempotent تولید و روی SQL Server دو بار اجرا شود.
+- [x] SchemaVersions و EF Migration History قابل بررسی باشند.
+- [x] Claim در اجرای هم‌زمان چند پردازشگر اتمیک باشد.
+- [x] LockToken در Update نتیجه بررسی شود و Token قدیمی بعد از Reclaim رد شود.
+- [x] ارسال خارجی داخل Transaction دیتابیس انجام نشود.
+- [x] شکست Outbox باعث Rollback تراکنش کسب‌وکار نشود.

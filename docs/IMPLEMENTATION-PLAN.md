@@ -50,14 +50,16 @@
 - تولید و تست SQL Migration Script نسخه‌دار و Idempotent.
 
 ### معیارهای پذیرش
-- [ ] ClientSdk فاقد وابستگی به EF Core و Telegram.Bot باشد.
-- [ ] Migration فقط در Infrastructure تعریف شود.
-- [ ] Schema در تمام محیط‌ها notifications باشد و قابل تنظیم نباشد.
-- [ ] اجرای دوباره Migration Script ایمن باشد.
-- [ ] Idempotency در سطح دیتابیس تضمین شود.
-- [ ] Claim چند پردازشگر با Lease و LockToken از پردازش هم‌زمان یک پیام جلوگیری کند.
-- [ ] خطای Outbox باعث Rollback عملیات کسب‌وکار نشود.
-- [ ] تست‌های Unit و Integration مربوط به Persistence سبز باشند.
+- [x] ClientSdk فاقد وابستگی به EF Core و Telegram.Bot باشد.
+- [x] Migration فقط در Infrastructure تعریف شود.
+- [x] Schema در تمام محیط‌ها notifications باشد و قابل تنظیم نباشد.
+- [x] اجرای دوباره Migration Script نسخه 0.1.0 روی SQL Server ایمن باشد.
+- [x] Idempotency در سطح دیتابیس با Unique Index و PayloadHash تضمین شود.
+- [x] Claim چند پردازشگر با Lease و LockToken از پردازش هم‌زمان یک پیام جلوگیری کند.
+- [x] خطای Outbox باعث Rollback عملیات کسب‌وکار نشود.
+- [x] تست‌های Unit و Integration مربوط به Persistence روی net8.0 و net10.0 سبز باشند.
+
+جزئیات SQL، Indexها، Stateها و Migration Script در [DATABASE-OUTBOX-AND-MIGRATIONS.md](DATABASE-OUTBOX-AND-MIGRATIONS.md) ثبت شده‌اند. Integration Testها با SQL Server LocalDB، اجرای دوباره Script، Idempotency، جداسازی Transaction، Claim هم‌زمان، بازیابی Lease منقضی‌شده و کنترل LockToken را بررسی می‌کنند.
 
 ## Task 3 — Telegram Provider
 

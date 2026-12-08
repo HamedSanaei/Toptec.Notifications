@@ -1,7 +1,10 @@
 # Build outputs
 [Bb]in/
 [Oo]bj/
-[Aa]rtifacts/
+artifacts/*
+!artifacts/0.1.0/
+artifacts/0.1.0/*
+!artifacts/0.1.0/notifications-migration-0.1.0.sql
 TestResults/
 *.trx
 

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Toptec.Notifications.Domain</PackageId>
+    <Description>Core domain model and rules for Toptec.Notifications.</Description>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Toptec.Notifications.Hosting</PackageId>
+    <Description>In-process background processing and fluent host integration for Toptec.Notifications.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Toptec.Notifications.Application\Toptec.Notifications.Application.csproj" />
+    <ProjectReference Include="..\Toptec.Notifications.Infrastructure\Toptec.Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\Toptec.Notifications.ClientSdk\Toptec.Notifications.ClientSdk.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

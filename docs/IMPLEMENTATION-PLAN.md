@@ -1,0 +1,108 @@
+# برنامه پیاده‌سازی Toptec.Notifications
+
+این برنامه، اسکلت فعلی را به نسخه قابل استفاده 0.1.0 تبدیل می‌کند. محدوده‌ها بر اساس اسناد طراحی موجود در همین پوشه تعریف شده‌اند. ترتیب اجرا و وابستگی تسک‌ها باید حفظ شود.
+
+## ترتیب و وابستگی
+
+| تسک | عنوان | وابستگی |
+|---|---|---|
+| 1 | Project Foundation & Core Contracts | ندارد |
+| 2 | Outbox & Persistence | تسک 1 |
+| 3 | Telegram Provider | تسک‌های 1 و 2 |
+| 4 | Hosting, DI & Release Readiness | تسک‌های 2 و 3 |
+
+## Task 1 — Project Foundation & Core Contracts
+
+### هدف
+تکمیل هسته مستقل دامنه و قراردادهای عمومی بدون ورود به جزئیات دیتابیس، Telegram یا چرخه اجرای BackgroundService.
+
+### محدوده کار
+- تثبیت ساختار پنج پروژه و جهت وابستگی‌ها مطابق Clean Architecture.
+- تعریف مدل‌ها و قراردادهای مشترک Notification شامل Channel، Envelope، Payload Version، Recipient، SourceSystem و Correlation/Idempotency.
+- تعریف نتیجه‌های Publish شامل Queued، AlreadyExists، Failed و IdempotencyConflict.
+- تعریف قراردادهای Application برای Dispatch، Channel Sender و طبقه‌بندی خطاها.
+- تعریف قواعد اعتبارسنجی دامنه و مرزهای API عمومی.
+- تکمیل تست‌های Unit و Architecture برای استقلال Domain و جلوگیری از Circular Dependency.
+
+### معیارهای پذیرش
+- [ ] Domain هیچ وابستگی پروژه‌ای یا زیرساختی نداشته باشد.
+- [ ] Application فقط به Domain وابسته باشد.
+- [ ] قراردادهای مشترک در یک محل مرجع تعریف شده باشند.
+- [ ] هیچ وابستگی به Insurance AI، ASP.NET Core، IdentityServer، EF Core یا Telegram.Bot در Domain/Application وجود نداشته باشد.
+- [ ] تمام پنج پروژه روی net8.0 و net10.0 Build شوند.
+- [ ] تست‌های Unit و Architecture برای قواعد اصلی اضافه و سبز باشند.
+
+## Task 2 — Outbox & Persistence
+
+### هدف
+تکمیل مسیر ثبت اعلان، ذخیره‌سازی پایدار و Claim امن پیام‌ها با SQL Server.
+
+### محدوده کار
+- پیاده‌سازی ClientSdk با ADO.NET و Microsoft.Data.SqlClient.
+- طراحی و پیاده‌سازی Schema ثابت notifications و جداول OutboxMessages، SchemaVersions و EF Migration History.
+- پیاده‌سازی EF Core Persistence و Migrationها فقط در Infrastructure؛ نسخه EF Core متناسب با Target Framework باشد.
+- پیاده‌سازی Idempotency با Unique Index و تشخیص تعارض PayloadHash.
+- پیاده‌سازی Atomic Claim، Lease، LockToken و بازیابی پیام‌های Claim‌شده با Lease منقضی‌شده.
+- پیاده‌سازی وضعیت‌های Pending، Processing، RetryScheduled، Sent و DeadLetter.
+- جداسازی تراکنش Outbox از تراکنش کسب‌وکار و عدم Retry/Recovery خودکار در ClientSdk.
+- تولید و تست SQL Migration Script نسخه‌دار و Idempotent.
+
+### معیارهای پذیرش
+- [ ] ClientSdk فاقد وابستگی به EF Core و Telegram.Bot باشد.
+- [ ] Migration فقط در Infrastructure تعریف شود.
+- [ ] Schema در تمام محیط‌ها notifications باشد و قابل تنظیم نباشد.
+- [ ] اجرای دوباره Migration Script ایمن باشد.
+- [ ] Idempotency در سطح دیتابیس تضمین شود.
+- [ ] Claim چند پردازشگر با Lease و LockToken از پردازش هم‌زمان یک پیام جلوگیری کند.
+- [ ] خطای Outbox باعث Rollback عملیات کسب‌وکار نشود.
+- [ ] تست‌های Unit و Integration مربوط به Persistence سبز باشند.
+
+## Task 3 — Telegram Provider
+
+### هدف
+پیاده‌سازی تنها کانال واقعی نسخه اول و اتصال آن به قرارداد عمومی Application.
+
+### محدوده کار
+- پیاده‌سازی TelegramSender و کلاس‌های کمکی Provider در Infrastructure.
+- ساخت Telegram Client و HttpClient اختصاصی برای Provider.
+- پشتیبانی از اتصال مستقیم، HTTP Proxy و SOCKS5.
+- پیاده‌سازی Recipient Resolver با اولویت مقصد صریح بر DefaultChatId.
+- اعتبارسنجی Bot Token، DefaultChatId و تنظیمات Proxy.
+- تبدیل خطاهای Telegram به مدل خطای عمومی و تشخیص خطاهای موقت/دائمی.
+- رعایت Rate Limit و RetryAfter در سیاست Retry متعلق به Application.
+- حفظ قراردادهای عمومی برای SMS، Email و Push بدون پیاده‌سازی Provider آن‌ها.
+
+### معیارهای پذیرش
+- [ ] Telegram.Bot فقط در Infrastructure باشد.
+- [ ] هیچ Token یا Proxy Password در Log، Exception یا Outbox ذخیره نشود.
+- [ ] Recipient صریح بر مقصد پیش‌فرض اولویت داشته باشد.
+- [ ] Direct، HTTP Proxy و SOCKS5 تست شوند.
+- [ ] Rate Limit، RetryAfter، Timeout و خطاهای دائمی پوشش داده شوند.
+- [ ] تست‌های Provider و Error Mapping سبز باشند.
+
+## Task 4 — Hosting, DI & Release Readiness
+
+### هدف
+اتصال اجزای پیاده‌سازی‌شده به Host مصرف‌کننده و آماده‌سازی Packageها و Pipeline انتشار.
+
+### محدوده کار
+- تکمیل Fluent API شامل AddToptecNotifications، AddBackgroundProcessing و AddTelegram.
+- ثبت سرویس‌ها در DI بدون اتصال به دیتابیس در زمان Registration.
+- پیاده‌سازی BackgroundService درون‌فرآیندی با Polling، Batch، Concurrency و Graceful Shutdown.
+- اعتبارسنجی تنظیمات و تست Async اتصال دیتابیس در چرخه BackgroundService.
+- بررسی Schema و SchemaVersion در Startup بدون اجرای Migration.
+- پیاده‌سازی Exception Boundary تا خطای Notifications به Host مصرف‌کننده انتشار پیدا نکند.
+- تکمیل Structured Logging و EventIdهای پایدار؛ عدم ثبت Secretها.
+- تکمیل تست‌های Integration و Consumer Sample.
+- Pack کردن پنج NuGet Package با نسخه هماهنگ 0.1.0 و بررسی Dependency Metadata.
+- تکمیل GitHub Actions و GitLab CI برای Restore، Build، Test، Pack و تولید SQL Artifact.
+
+### معیارهای پذیرش
+- [ ] Hosting یک Class Library باشد و Worker/CLI مستقل ایجاد نشود.
+- [ ] فقط ClientSdk و Hosting ورودی رسمی مصرف‌کننده باشند.
+- [ ] خطای Notifications باعث Shutdown شدن Host یا تغییر HostOptions عمومی نشود.
+- [ ] Startup هیچ Migrationای اجرا نکند.
+- [ ] هر پنج پروژه و تست‌ها روی هر دو Target Framework سبز باشند.
+- [ ] پنج Package با نسخه یکسان تولید شوند.
+- [ ] Consumer Sample فقط دو Package رسمی را مستقیماً Reference کند.
+- [ ] Pipeline تمام مراحل اعتبارسنجی را با موفقیت اجرا کند.

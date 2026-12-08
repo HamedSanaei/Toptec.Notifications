@@ -1,0 +1,120 @@
+name: Publish NuGet
+
+on:
+  push:
+    tags:
+      - 'v0.1.0'
+
+concurrency:
+  group: nuget-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, test and package (.NET 8 / .NET 10)
+    runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "LocalCiOnly!2026"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'LocalCiOnly!2026' -C -Q 'SELECT 1' -b"
+          --health-interval 10s --health-timeout 5s --health-retries 15
+    env:
+      TOPTEC_NOTIFICATIONS_TEST_CONNECTION_STRING: "Server=localhost,1433;Database=master;User ID=sa;Password=LocalCiOnly!2026;TrustServerCertificate=true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET SDKs and runtimes
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Restore
+        run: dotnet restore Toptec.Notifications.sln
+
+      - name: Build
+        run: dotnet build Toptec.Notifications.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test Toptec.Notifications.sln --configuration Release --no-build
+
+      - name: Pack
+        run: dotnet pack Toptec.Notifications.sln --configuration Release --no-build --output artifacts/packages
+
+      - name: Verify package metadata
+        run: python3 scripts/verify-packages.py artifacts/packages
+
+      - name: Build consumer sample from packages
+        run: |
+          dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
+          dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
+          python3 scripts/verify-no-ef.py
+
+      - name: Copy versioned SQL migration artifacts
+        run: |
+          mkdir -p artifacts/packages/migrations
+          cp database/migrations/V*.sql artifacts/packages/migrations/
+
+      - name: Upload packages and SQL
+        uses: actions/upload-artifact@v4
+        with:
+          name: toptec-notifications-0.1.0
+          path: artifacts/packages/
+          if-no-files-found: error
+
+
+  publish:
+    name: Publish to NuGet.org (OIDC)
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download verified packages
+        uses: actions/download-artifact@v4
+        with:
+          name: toptec-notifications-0.1.0
+          path: artifacts/packages
+
+      - name: Verify release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for package in Domain Application ClientSdk Infrastructure Hosting; do
+            test -f "artifacts/packages/Toptec.Notifications.$package.0.1.0.nupkg"
+          done
+          test "$(find artifacts/packages -maxdepth 1 -name '*.nupkg' | wc -l)" -eq 5
+
+      - name: Authenticate to NuGet.org
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: hamedsanaei
+
+      - name: Publish verified packages in dependency order
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          for package in Domain Application ClientSdk Infrastructure Hosting; do
+            dotnet nuget push "artifacts/packages/Toptec.Notifications.$package.0.1.0.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done

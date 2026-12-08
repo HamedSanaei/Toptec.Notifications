@@ -102,7 +102,9 @@ Telegram ممکن است به دلیل محدودیت نرخ ارسال یا خ�
 
 Provider باید پاسخ را به خطای عمومی قابل فهم برای Application تبدیل کند. اگر Provider زمان RetryAfter ارائه کرد، سیاست Retry باید آن زمان را رعایت کند.
 
-Retry نباید هم در Telegram.Bot و هم در Application به شکل کنترل‌نشده تکرار شود. مالک اصلی سیاست Retry ارسال، Application است؛ رفتار Retry داخلی کتابخانه Telegram باید در پیاده‌سازی بررسی و با آن هماهنگ شود.
+Retry نباید هم در Telegram.Bot و هم در Application به شکل کنترل‌نشده تکرار شود. مالک اصلی سیاست Retry ارسال، Application است. در TelegramBotClientOptions مقدارهای RetryCount و RetryThreshold صفر تنظیم می‌شوند تا کتابخانه ارسال را تکرار نکند؛ TelegramSender مقدار RetryAfter را در NotificationErrorClassification برمی‌گرداند تا Application زمان Retry را تعیین کند.
+
+خطاهای شبکه و Timeout موقت هستند؛ پاسخ‌های 408 و 5xx موقت، پاسخ‌های 4xx دائمی و پاسخ 429 موقت همراه RetryAfter است. Bot Token نامعتبر (401) و مقصد غیرمجاز (403) نیز خطای دائمی محسوب می‌شوند.
 
 ## ۸. محدودیت Exactly-Once
 
@@ -120,13 +122,13 @@ Retry نباید هم در Telegram.Bot و هم در Application به شکل ک�
 
 ## ۱۰. معیار پذیرش Telegram
 
-- [ ] Telegram.Bot فقط در Infrastructure باشد.
-- [ ] TelegramSender قرارداد عمومی Application را پیاده‌سازی کند.
-- [ ] Direct Connection تست شود.
-- [ ] HTTP Proxy تست شود.
-- [ ] SOCKS5 Proxy تست شود.
-- [ ] Default Chat ID درست Resolve شود.
-- [ ] Recipient صریح بر مقصد پیش‌فرض اولویت داشته باشد.
-- [ ] Token و Proxy Password در Log ظاهر نشوند.
-- [ ] Rate Limit و RetryAfter مدیریت شوند.
-- [ ] خطاهای Provider به مدل عمومی تبدیل شوند.
+- [x] Telegram.Bot فقط در Infrastructure باشد.
+- [x] TelegramSender قرارداد عمومی Application را پیاده‌سازی کند.
+- [x] Direct Connection تست شود.
+- [x] HTTP Proxy تست شود.
+- [x] SOCKS5 Proxy تست شود.
+- [x] Default Chat ID درست Resolve شود.
+- [x] Recipient صریح بر مقصد پیش‌فرض اولویت داشته باشد.
+- [x] Token و Proxy Password در Log ظاهر نشوند.
+- [x] Rate Limit و RetryAfter مدیریت شوند.
+- [x] خطاهای Provider به مدل عمومی تبدیل شوند.

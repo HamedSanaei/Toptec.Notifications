@@ -77,12 +77,12 @@
 - حفظ قراردادهای عمومی برای SMS، Email و Push بدون پیاده‌سازی Provider آن‌ها.
 
 ### معیارهای پذیرش
-- [ ] Telegram.Bot فقط در Infrastructure باشد.
-- [ ] هیچ Token یا Proxy Password در Log، Exception یا Outbox ذخیره نشود.
-- [ ] Recipient صریح بر مقصد پیش‌فرض اولویت داشته باشد.
-- [ ] Direct، HTTP Proxy و SOCKS5 تست شوند.
-- [ ] Rate Limit، RetryAfter، Timeout و خطاهای دائمی پوشش داده شوند.
-- [ ] تست‌های Provider و Error Mapping سبز باشند.
+- [x] Telegram.Bot فقط در Infrastructure باشد.
+- [x] هیچ Token یا Proxy Password در Log، Exception یا Outbox ذخیره نشود.
+- [x] Recipient صریح بر مقصد پیش‌فرض اولویت داشته باشد.
+- [x] Direct، HTTP Proxy و SOCKS5 تست شوند.
+- [x] Rate Limit، RetryAfter، Timeout و خطاهای دائمی پوشش داده شوند.
+- [x] تست‌های Provider و Error Mapping سبز باشند.
 
 ## Task 4 — Hosting, DI & Release Readiness
 

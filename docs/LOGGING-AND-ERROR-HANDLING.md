@@ -93,6 +93,7 @@ flowchart LR
 | 1500 | TelegramDeliverySucceeded | Information |
 | 1501 | TelegramRetryScheduled | Warning |
 | 1502 | TelegramMessageDeadLettered | Error |
+| 1503 | TelegramDeliveryFailed | Warning یا Error بر اساس نوع خطا |
 | 1600 | OutboxPublishQueued | Information |
 | 1601 | OutboxPublishAlreadyExists | Information |
 | 1602 | OutboxPublishFailed | Error |

@@ -486,6 +486,51 @@ public sealed class OutboxPersistenceIntegrationTests
     }
 
     /// <summary>
+    /// Ensures migration rejects an existing transaction without rolling back caller work.
+    /// </summary>
+    /// <returns>A task completing after the caller transaction is verified and rolled back by the test.</returns>
+    [SqlServerFact]
+    public async Task Migration_rejects_ambient_sql_transaction_without_rolling_it_back()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET XACT_ABORT ON; BEGIN TRANSACTION;";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "migrations", "V001__InitialOutbox.sql"));
+        var error = await Assert.ThrowsAsync<SqlException>(() => command.ExecuteNonQueryAsync());
+        Assert.Contains("outside an existing transaction", error.Message);
+        command.CommandText = "SELECT CAST(XACT_STATE() AS int)";
+        Assert.Equal(1, (int?)await command.ExecuteScalarAsync());
+        command.CommandText = "ROLLBACK TRANSACTION; SET IMPLICIT_TRANSACTIONS ON;";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "migrations", "V001__InitialOutbox.sql"));
+        await Assert.ThrowsAsync<SqlException>(() => command.ExecuteNonQueryAsync());
+        command.CommandText = "SET IMPLICIT_TRANSACTIONS OFF; SELECT @@TRANCOUNT;";
+        Assert.Equal(0, (int?)await command.ExecuteScalarAsync());
+    }
+
+    /// <summary>
+    /// Ensures a drifted unique index cannot silently suppress a write that is reported as queued.
+    /// </summary>
+    /// <returns>A task completing after migration and publisher fail closed.</returns>
+    [SqlServerFact]
+    public async Task Migration_and_publisher_reject_silent_duplicate_suppression()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        await database.ExecuteAsync("ALTER INDEX [UX_OutboxMessages_Idempotency] ON [notifications].[OutboxMessages] REBUILD WITH (IGNORE_DUP_KEY = ON)");
+        var error = await Assert.ThrowsAsync<SqlException>(() => database.MigrateAsync());
+        Assert.Equal(51017, error.Number);
+        var publisher = CreatePublisher(database.ConnectionString);
+        var message = CreateMessage("duplicate-suppression", "Test");
+        Assert.Equal(NotificationPublishStatus.Queued, (await publisher.PublishAsync(message)).Status);
+        Assert.Equal(NotificationPublishStatus.Failed, (await publisher.PublishAsync(message)).Status);
+        Assert.Single(await database.ReadRowsAsync());
+    }
+
+    /// <summary>
     /// Creates a publisher configured for the isolated integration-test database.
     /// </summary>
     /// <param name="connectionString">SQL Server connection string; do not expose credentials.</param>

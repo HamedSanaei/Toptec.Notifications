@@ -28,18 +28,22 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     /// Parameterized insert of a new Pending notification; keep its columns, types and status synchronized with the SQL migration.
     /// </summary>
     private const string InsertSql = """
+        SET NOCOUNT ON;
+        DECLARE @Inserted TABLE ([Id] uniqueidentifier NOT NULL);
         INSERT INTO [notifications].[OutboxMessages]
         (
             [Id], [SourceSystem], [Channel], [Recipient], [Payload],
             [PayloadVersion], [PayloadHash], [IdempotencyKey], [CorrelationId],
             [Status], [AttemptCount], [CreatedAt], [UpdatedAt]
         )
+        OUTPUT INSERTED.[Id] INTO @Inserted
         VALUES
         (
             @Id, @SourceSystem, @Channel, @Recipient, @Payload,
             @PayloadVersion, @PayloadHash, @IdempotencyKey, @CorrelationId,
             @Status, 0, @CreatedAt, @CreatedAt
         );
+        SELECT COUNT(*) FROM @Inserted;
         """;
 
     /// <summary>
@@ -211,7 +215,7 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
     /// Inserts a pending outbox row with explicitly typed SQL parameters.
     /// </summary>
     /// <remarks>
-    /// Uses the already opened non-enlisted connection and shared cancellation budget; unique-key violations are handled by the caller.
+    /// Uses the already opened non-enlisted connection and shared cancellation budget; unique-key violations are handled by the caller. Verifies that exactly one row was inserted even when database row-count reporting is disabled.
     /// </remarks>
     /// <param name="connection">Open non-enlisted SQL connection for the insert.</param>
     /// <param name="envelope">Validated immutable notification envelope.</param>
@@ -248,7 +252,12 @@ public sealed class SqlNotificationPublisher : INotificationPublisher
         command.Parameters.Add("@CreatedAt", SqlDbType.DateTimeOffset).Value =
             envelope.CreatedAt;
 
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (await command.ExecuteScalarAsync(cancellationToken) is not int count || count != 1)
+        {
+            // A drifted index with IGNORE_DUP_KEY can suppress insertion without an exception.
+            // Never report Queued for a row that was not actually inserted.
+            throw new InvalidOperationException("The Outbox insert did not affect exactly one row.");
+        }
     }
 
     /// <summary>

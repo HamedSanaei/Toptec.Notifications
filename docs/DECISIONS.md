@@ -43,10 +43,10 @@ Hosting یک Class Library است، نه Worker Executable.
 | ADR-020 | Outbox در دیتابیس پروژه مصرف‌کننده قرار می‌گیرد. |
 | ADR-021 | نام Schema در نسخه اول ثابت notifications است. |
 | ADR-022 | Connection String از سمت مصرف‌کننده تنظیم می‌شود. |
-| ADR-023 | ClientSdk از ADO.NET استفاده می‌کند و EF Core ندارد. |
-| ADR-024 | Migration فقط در Infrastructure تعریف و نگهداری می‌شود. |
+| ADR-023 | ClientSdk و Infrastructure فقط از ADO.NET استفاده می‌کنند؛ EF Core در هیچ پروژه‌ای مجاز نیست. |
+| ADR-024 | Migration فقط در database/migrations به‌صورت SQL نسخه‌بندی‌شده نگهداری می‌شود. |
 | ADR-025 | ClientSdk هیچ Migrationای اجرا نمی‌کند. |
-| ADR-026 | Migration Script در Pipeline تولید و Deployment مصرف‌کننده اجرا می‌کند. |
+| ADR-026 | Pipeline همان SQL Script تست‌شده را منتشر و Deployment مصرف‌کننده آن را اجرا می‌کند. |
 | ADR-027 | Schema Version در دیتابیس ثبت می‌شود. |
 | ADR-028 | Hosting هنگام Startup اتصال و سازگاری Schema را بررسی می‌کند؛ Migration اجرا نمی‌کند. |
 | ADR-029 | ارسال خارجی داخل Transaction دیتابیس انجام نمی‌شود. |
@@ -124,10 +124,17 @@ Hosting یک Class Library است، نه Worker Executable.
 - جزئیات دقیق Error Classification برای Telegram.
 - نام نهایی EventIdها و قالب پیام Log.
 - سیاست دقیق برخورد با Token نامعتبر در سطح Provider.
-- نسخه دقیق SQL Migration و روش تولید Canonical Artifact.
+- نسخه SQL فعلی V001 و مسیر Artifact مشخص است؛ برای V002 به بعد قرارداد ارتقا و اجرای مجدد باید طراحی شود.
 
 هر تغییر در تصمیمات قطعی این دفتر باید ابتدا با ثبت یک ADR جدید یا اصلاح صریح ADR موجود انجام شود.
 
 ## تصمیم معماری تکمیلی: ADO.NET و SQL Migration مستقل
 
 Persistence در ClientSdk و Infrastructure فقط با Microsoft.Data.SqlClient انجام می‌شود. تمام وابستگی‌ها، Entity Mappingها، DbContext و ابزار Migration مربوط به EF Core حذف شده‌اند. اسکریپت V001 در database/migrations منبع قطعی Schema است و CI همان فایل تست‌شده را منتشر می‌کند. نسخه منطقی Schema=1 بدون تغییر باقی می‌ماند؛ دیتابیس‌های قبلی بدون حذف داده یا تاریخچه پذیرفته می‌شوند. Runtime فقط Schema Probe انجام می‌دهد. قرارداد Fluent و Publisher ثابت هستند؛ APIهای سطح پایین ORM حذف شده‌اند.
+
+## تصمیمات بازبینی تکمیلی
+
+- ADR-024 و ADR-026 مطابق معماری جدید جایگزین شده‌اند؛ حفظ Fixture تاریخچه قدیمی فقط برای تست مهاجرت است.
+- اسکریپت Migration باید در Session اختصاصی بدون تراکنش موجود و با IMPLICIT_TRANSACTIONS OFF اجرا شود.
+- Unique Index نباید IGNORE_DUP_KEY داشته باشد؛ Publisher فقط وقتی درج یک ردیف تأیید شود Queued برمی‌گرداند.
+- خطای ساخت Dispatcher/Sender در DI نیز خطای همان پیام است و از چرخه پردازش خارج نمی‌شود.

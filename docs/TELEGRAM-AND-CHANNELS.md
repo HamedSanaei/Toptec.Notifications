@@ -132,3 +132,7 @@ Retry نباید هم در Telegram.Bot و هم در Application به شکل ک�
 - [x] Token و Proxy Password در Log ظاهر نشوند.
 - [x] Rate Limit و RetryAfter مدیریت شوند.
 - [x] خطاهای Provider به مدل عمومی تبدیل شوند.
+
+## وضعیت فعلی و محدودیت تست
+
+اتصال Direct، HTTP Proxy و SOCKS5 با Handler مصنوعی یا Loopback Server تست شده‌اند؛ تست‌ها درخواست Production به Telegram نمی‌فرستند. RequestTimeout باید حداقل یک ثانیه کوتاه‌تر از Lease باشد؛ Proxy اختصاصی است و Redirect خودکار HTTP غیرفعال است. خطای ساخت Sender یا ارسال در مرز پیام مدیریت می‌شود. پیام دارای Recipient صریح بر DefaultChatId اولویت دارد؛ Replicaهای یک منبع باید مقصد پیش‌فرض و Bot یکسان داشته باشند.

@@ -502,6 +502,63 @@ public sealed class HostingIntegrationTests
     }
 
     /// <summary>
+    /// Ensures a transient sender construction failure is isolated to the affected message.
+    /// </summary>
+    /// <returns>A task completing after the worker recovers and delivers both messages.</returns>
+    [SqlServerFact]
+    public async Task Sender_resolution_failure_does_not_stop_worker()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        var services = new ServiceCollection();
+        services.AddToptecNotifications(o => { o.SourceSystem = "Test"; o.ConnectionString = database.ConnectionString; })
+            .AddBackgroundProcessing(o =>
+            {
+                o.PollingInterval = TimeSpan.FromMilliseconds(50);
+                o.MaxConcurrency = 1;
+                o.Retry.InitialDelay = TimeSpan.FromMilliseconds(100);
+            });
+        var calls = 0;
+        services.AddScoped<INotificationChannelSender>(_ =>
+            Interlocked.Increment(ref calls) == 1
+                ? throw new InvalidOperationException("Simulated DI failure")
+                : new FakeSender());
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<INotificationPublisher>();
+        foreach (var key in new[] { "first", "second" })
+        {
+            Assert.Equal(NotificationPublishStatus.Queued, (await publisher.PublishAsync(new NotificationMessage
+            {
+                Channel = NotificationChannel.Telegram,
+                Content = new TextContent(key),
+                IdempotencyKey = key
+            })).Status);
+        }
+        var hosted = provider.GetRequiredService<IHostedService>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await hosted.StartAsync(timeout.Token);
+        try
+        {
+            while (true)
+            {
+                var rows = await database.ReadRowsAsync(timeout.Token);
+                if (rows.All(row => row.Status == NotificationOutboxStatus.Sent))
+                {
+                    Assert.Equal(2, rows.Count);
+                    Assert.Equal(3, rows.Sum(row => row.AttemptCount));
+                    Assert.False(((BackgroundService)hosted).ExecuteTask!.IsCompleted);
+                    break;
+                }
+                await Task.Delay(100, timeout.Token);
+            }
+        }
+        finally
+        {
+            await hosted.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
     /// Simulates an exception, oversized error metadata, oversized success metadata and a normal successful send based on the idempotency key.
     /// </summary>
     private sealed class BrokenSender : INotificationChannelSender

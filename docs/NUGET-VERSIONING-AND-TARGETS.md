@@ -138,7 +138,7 @@ flowchart TD
     Pack["Pack هر پنج پروژه"]
     Validate["اعتبارسنجی وابستگی و نسخه‌ها"]
     Publish["Publish به Private NuGet Registry"]
-    SQL["تولید Migration SQL Artifact"]
+    SQL["انتشار SQL Migration Artifact"]
     Release["Release 0.1.0"]
 
     Commit --> Restore
@@ -175,9 +175,13 @@ flowchart TD
 - تأیید اینکه مصرف‌کننده فقط دو Package مستقیم لازم دارد.
 - عدم حضور EF Core در Dependencyهای همه Packageها و عدم حضور Telegram.Bot در ClientSdk.
 - عدم وجود وابستگی به ASP.NET Core، IdentityServer یا Insurance AI.
-- تولید Migration Script نسخه‌دار.
+- انتشار فایل SQL Migration نسخه‌دار از database/migrations.
 - یکسان بودن Product Version پنج Package.
 
 ## ۱۲. نتیجه
 
 پنج Package در Feed خصوصی منتشر می‌شوند؛ اما توسعه‌دهنده مصرف‌کننده فقط با دو Package ClientSdk و Hosting کار می‌کند. سه Package دیگر جزئیات معماری داخلی هستند و از طریق Dependency Graph دریافت می‌شوند.
+
+## کنترل وابستگی و Cache
+
+verify-packages.py وجود XML و Metadata پنج پکیج را بررسی می‌کند. verify-no-ef.py تمام وابستگی‌های مستقیم و انتقالی در project.assets.json هر ده پروژه را کنترل می‌کند. پس از Pack دوباره نسخه 0.1.0، نمونه را با Cache جدید Restore کنید؛ پس از انتشار رسمی، نسخه منتشرشده را بازنویسی نکنید و نسخه جدید بسازید.

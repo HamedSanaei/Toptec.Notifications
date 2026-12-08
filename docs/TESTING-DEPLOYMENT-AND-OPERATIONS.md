@@ -55,8 +55,8 @@ flowchart TD
 2. Private NuGet Feed در Pipeline مصرف‌کننده در دسترس باشد.
 3. دو Package رسمی در پروژه‌های مربوطه نصب شوند.
 4. Configuration و Secretهای Telegram در محیط مقصد تنظیم شوند.
-5. Migration Script نسخه موردنظر از Release Notifications دریافت شود.
-6. Script روی دیتابیس مصرف‌کننده اجرا شود.
+5. Migration Script نسخه موردنظر از database/migrations یا CI Artifact همان نسخه دریافت شود.
+6. Script پس از Backup و بررسی مقصد روی دیتابیس مصرف‌کننده با حساب مجاز DDL، در Session اختصاصی بدون تراکنش موجود اجرا شود.
 7. Insurance AI Build و Deploy شود.
 8. پس از Startup، لاگ شروع Notifications، تست دیتابیس و Schema بررسی شود.
 9. پردازش Outbox و ارسال Telegram با پیام آزمایشی کنترل‌شده تست شود.
@@ -186,32 +186,36 @@ flowchart TB
 ## ۱۴. چک‌لیست پذیرش نسخه 0.1.0
 
 ### معماری و Package
-- [ ] پنج پروژه و پنج Package وجود دارند.
-- [ ] فقط ClientSdk و Hosting ورودی رسمی هستند.
+- [x] پنج پروژه و پنج Package وجود دارند.
+- [x] فقط ClientSdk و Hosting ورودی رسمی هستند.
 - [ ] Insurance AI فقط دو Package را مستقیم نصب می‌کند.
-- [ ] همه پروژه‌ها net8.0 و net10.0 را پشتیبانی می‌کنند.
+- [x] همه پروژه‌ها net8.0 و net10.0 را پشتیبانی می‌کنند.
 
 ### دیتابیس
-- [ ] Schema ثابت notifications است.
-- [ ] Migration فقط در Infrastructure نگهداری می‌شود.
-- [ ] SQL Script در Pipeline تولید می‌شود.
-- [ ] Startup فقط اتصال و Schema را بررسی می‌کند.
+- [x] Schema ثابت notifications است.
+- [x] Migration فقط در database/migrations نگهداری می‌شود.
+- [x] SQL Script تست‌شده در Pipeline بدون تولید مجدد منتشر می‌شود.
+- [x] Startup فقط اتصال و Schema را بررسی می‌کند.
 
 ### اجرا و خطا
-- [ ] BackgroundService در Process مصرف‌کننده اجرا می‌شود.
-- [ ] Supervisor و Self-Healing وجود ندارند.
-- [ ] Exception Boundary پیاده‌سازی و تست شده است.
-- [ ] خطاهای Notifications باعث توقف Host نمی‌شوند.
+- [x] BackgroundService در Process مصرف‌کننده اجرا می‌شود.
+- [x] Supervisor و Self-Healing وجود ندارند.
+- [x] Exception Boundary پیاده‌سازی و تست شده است.
+- [x] خطاهای Notifications باعث توقف Host نمی‌شوند.
 
 ### Logging
-- [ ] روشن شدن سرویس Log می‌شود.
-- [ ] تست دیتابیس Log می‌شود.
-- [ ] نتیجه Schema Log می‌شود.
-- [ ] خطاهای Host Boundary با Critical ثبت می‌شوند.
+- [x] روشن شدن سرویس Log می‌شود.
+- [x] تست دیتابیس Log می‌شود.
+- [x] نتیجه Schema Log می‌شود.
+- [x] خطاهای Host Boundary با Critical ثبت می‌شوند.
 - [ ] Secretها در Log ظاهر نمی‌شوند.
 
 ### Telegram
-- [ ] Direct، HTTP Proxy و SOCKS5 تست شده‌اند.
-- [ ] Default Chat ID و Recipient Resolver کار می‌کنند.
-- [ ] Retry و DeadLetter تست شده‌اند.
+- [x] Direct، HTTP Proxy و SOCKS5 تست شده‌اند.
+- [x] Default Chat ID و Recipient Resolver کار می‌کنند.
+- [x] Retry و DeadLetter تست شده‌اند.
 
+
+## کنترل‌های اجرایی فعلی
+
+تست SQL با TOPTEC_NOTIFICATIONS_TEST_CONNECTION_STRING و حساب مجاز ایجاد و حذف دیتابیس موقت انجام می‌شود. Skip شدن تست SQL در اجرای محلی به معنی تأیید Persistence نیست. CI هر دو Framework، پنج NuGet، XML، نمونه Consumer و نبود وابستگی EF Core را بررسی می‌کند و SQL Scriptها را منتشر می‌کند. تست سازگاری دیتابیس نسخه ۱ قبلی، Migration هم‌زمان، Schema ناقص، تراکنش فعال و Index دارای IGNORE_DUP_KEY، Fencing و خطای Sender در DI در مجموعه Integration قرار دارد. تأیید عملی Telegram، استقرار Insurance AI و سیاست Retention همچنان مسئولیت محیط مقصد است.

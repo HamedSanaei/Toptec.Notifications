@@ -2,11 +2,15 @@
 -- Run externally against the intended database with DDL permissions.
 -- Transactional, repeatable, and compatible with the original version-1 schema.
 -- Never run inside an existing transaction. No runtime migrations are performed.
+-- RAISERROR intentionally does not honor XACT_ABORT. Reject unsafe session
+-- settings before changing them, without rolling back the caller's transaction.
+IF @@TRANCOUNT <> 0 OR (@@OPTIONS & 2) = 2
+BEGIN
+    RAISERROR('Run notification migrations outside an existing transaction with IMPLICIT_TRANSACTIONS OFF.', 16, 1);
+    RETURN;
+END;
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
-
-IF @@TRANCOUNT <> 0
-    THROW 51010, 'Run notification migrations outside an existing transaction.', 1;
 
 BEGIN TRY
     BEGIN TRANSACTION;
@@ -107,6 +111,7 @@ BEGIN TRY
         LEFT JOIN sys.columns AS c ON c.object_id = expected.ObjectId AND c.name = expected.Name
         WHERE c.column_id IS NULL OR TYPE_NAME(c.system_type_id) <> expected.Type
             OR c.max_length <> expected.Length OR c.is_nullable <> expected.Nullable
+            OR c.is_computed = 1 OR c.is_identity = 1
             OR (expected.Type = N'datetimeoffset' AND c.scale <> expected.Scale)
     ) THROW 51015, 'Notification schema columns do not match version 1.', 1;
 
@@ -116,11 +121,11 @@ BEGIN TRY
 
     IF EXISTS (
         SELECT 1 FROM (VALUES
-            (@Outbox,N'PK_OutboxMessages',1,N'Id'),
-            (@Versions,N'PK_SchemaVersions',1,N'Component'),
-            (@Outbox,N'UX_OutboxMessages_Idempotency',1,N'SourceSystem,Channel,IdempotencyKey'),
-            (@Outbox,N'IX_OutboxMessages_Claim',0,N'Status,NextAttemptAt,LockedUntil,CreatedAt,Id')
-        ) AS expected([ObjectId],[Name],[IsUnique],[Keys])
+            (@Outbox,N'PK_OutboxMessages',1,1,N'Id'),
+            (@Versions,N'PK_SchemaVersions',1,1,N'Component'),
+            (@Outbox,N'UX_OutboxMessages_Idempotency',1,0,N'SourceSystem,Channel,IdempotencyKey'),
+            (@Outbox,N'IX_OutboxMessages_Claim',0,0,N'Status,NextAttemptAt,LockedUntil,CreatedAt,Id')
+        ) AS expected([ObjectId],[Name],[IsUnique],[IsPrimaryKey],[Keys])
         LEFT JOIN sys.indexes AS i ON i.object_id = expected.ObjectId AND i.name = expected.Name
         OUTER APPLY (
             SELECT STRING_AGG(CONVERT(nvarchar(max), c.name), N',')
@@ -130,7 +135,8 @@ BEGIN TRY
             WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
         ) AS actual
         WHERE i.index_id IS NULL OR i.is_unique <> expected.IsUnique OR i.is_disabled = 1
-            OR i.has_filter = 1 OR ISNULL(actual.[Keys], N'') <> expected.[Keys]
+            OR i.has_filter = 1 OR i.ignore_dup_key = 1 OR i.is_hypothetical = 1
+            OR i.is_primary_key <> expected.IsPrimaryKey OR ISNULL(actual.[Keys], N'') <> expected.[Keys]
     ) THROW 51017, 'Notification schema indexes do not match version 1.', 1;
 
     IF EXISTS (

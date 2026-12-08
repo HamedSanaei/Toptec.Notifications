@@ -90,15 +90,22 @@ flowchart LR
 | 1302 | BackgroundProcessingStopped | Information |
 | 1399 | BackgroundServiceUnhandledException | Critical |
 | 1400 | ProcessingCycleFailed | Error |
+| 1401 | NotificationLeaseElapsed | Warning |
+| 1402 | NotificationClaimLost | Warning |
+| 1403 | NotificationBatchClaimed | Debug |
 | 1500 | TelegramDeliverySucceeded | Information |
 | 1501 | TelegramRetryScheduled | Warning |
 | 1502 | TelegramMessageDeadLettered | Error |
 | 1503 | TelegramDeliveryFailed | Warning یا Error بر اساس نوع خطا |
+| 1504 | NotificationDispatchFailed | Error |
+| 1505 | ProviderMessageIdRejected | Warning |
+| 1506 | ProviderErrorCodeRejected | Warning |
 | 1600 | OutboxPublishQueued | Information |
 | 1601 | OutboxPublishAlreadyExists | Information |
 | 1602 | OutboxPublishFailed | Error |
 | 1603 | OutboxIdempotencyConflict | Warning |
 | 1700 | OutboxPayloadRejected | Warning |
+| 1701 | OutboxRollbackFailed | Warning |
 
 ## ۷. ترتیب راه‌اندازی و تست دیتابیس
 
@@ -165,8 +172,8 @@ protected override async Task ExecuteAsync(
     catch (Exception ex)
     {
         logger.LogCritical(
-            ex,
-            "Notifications processing stopped after an unhandled internal error.");
+            "Notifications processing stopped: {ExceptionType}.",
+            ex.GetType().Name);
     }
 }
 ~~~
@@ -236,17 +243,21 @@ Schema=notifications ExpectedVersion=1 ActualVersion=0
 
 ## ۱۱. معیار پذیرش Logging
 
-- [ ] شروع Notifications با Information ثبت شود.
-- [ ] شروع تست دیتابیس ثبت شود.
-- [ ] موفقیت تست دیتابیس ثبت شود.
-- [ ] شکست تست دیتابیس همراه Exception ثبت شود.
-- [ ] شروع و نتیجه بررسی Schema ثبت شود.
-- [ ] شروع و توقف BackgroundService ثبت شود.
-- [ ] خطای غیرمنتظره با Critical ثبت شود.
-- [ ] Exception از BackgroundService به Host انتشار پیدا نکند.
+- [x] شروع Notifications با Information ثبت شود.
+- [x] شروع تست دیتابیس ثبت شود.
+- [x] موفقیت تست دیتابیس ثبت شود.
+- [x] شکست تست دیتابیس با شماره خطای SQL و بدون متن خام Exception ثبت شود.
+- [x] شروع و نتیجه بررسی Schema ثبت شود.
+- [x] شروع و توقف BackgroundService ثبت شود.
+- [x] خطای غیرمنتظره با Critical ثبت شود.
+- [x] Exception از BackgroundService به Host انتشار پیدا نکند.
 - [ ] هیچ Secret یا Connection String در Log دیده نشود.
-- [ ] Category و EventIdها پایدار و قابل جست‌وجو باشند.
+- [x] Category و EventIdها پایدار و قابل جست‌وجو باشند.
 
 ## ۱۲. وضعیت پیاده‌سازی Task 4
 
-رویدادهای 1000، 1001، 1100–1102، 1200–1202، 1300–1302، 1399، 1400، 1501 و 1502 در NotificationWorker ثبت شده‌اند. 1401 برای پایان Lease، 1402 برای LockToken از دست‌رفته هنگام ثبت Sent و 1403 برای Claim Batch افزوده شده‌اند. Category واقعی Worker برابر Toptec.Notifications.Hosting.BackgroundProcessing.NotificationWorker است. برای جلوگیری از افشای Secret، نوع Exception یا شماره خطای SQL ثبت می‌شود؛ Message و StackTrace خام Exception ثبت نمی‌شوند. جدول Categoryهای قبلی پیشنهادی است. مسیر واقعی پردازش و محدودیت‌ها در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) ثبت شده‌اند.
+رویدادهای 1000، 1001، 1100–1102، 1200–1202، 1300–1302، 1399، 1400، 1501 و 1502 در NotificationWorker ثبت شده‌اند. 1401 برای پایان Lease، 1402 برای LockToken یا Lease از دست‌رفته هنگام ثبت هر تغییر وضعیت و 1403 برای Claim Batch افزوده شده‌اند. Category واقعی Worker برابر Toptec.Notifications.Hosting.BackgroundProcessing.NotificationWorker است. برای جلوگیری از افشای Secret، نوع Exception یا شماره خطای SQL ثبت می‌شود؛ Message و StackTrace خام Exception ثبت نمی‌شوند. جدول Categoryهای قبلی پیشنهادی است. مسیر واقعی پردازش و محدودیت‌ها در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) ثبت شده‌اند.
+
+## مرز خطای پیام در نسخه فعلی
+
+EventId 1504 خطاهای ساخت Dispatcher/Sender در DI و خطاهای غیرمنتظره Dispatch را با نوع Exception و شناسه اعلان ثبت می‌کند؛ نتیجه DISPATCH_UNEXPECTED_ERROR طبق RetryPolicy همان پیام مدیریت می‌شود. EventId 1401 هم قبل از Dispatch و هم هنگام اتمام بودجه Lease ثبت می‌شود. خطای غیرمنتظره در سطح چرخه (نه پیام) ممکن است Worker را متوقف کند؛ Host متوقف نمی‌شود و Supervisor داخلی وجود ندارد. متن خام Exception، Payload و Secret عمداً در Log ثبت نمی‌شوند؛ مصرف‌کننده نیز نباید داده حساس را در CorrelationId یا SourceSystem قرار دهد.

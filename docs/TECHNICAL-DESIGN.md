@@ -141,7 +141,7 @@ Toptec.Notifications/
 |---|---|---|
 | Domain | Entity، Value Object، Enum و قواعد دامنه | مستقل از فناوری |
 | Application | پردازش پیام، Dispatch، Retry و قراردادهای پردازش | بدون وابستگی به Telegram.Bot یا EF Core |
-| Infrastructure | SQL، Repository، Migration و Telegram Provider | محل وابستگی‌های فناوری |
+| Infrastructure | ADO.NET Store، Schema Probe و Telegram Provider | محل وابستگی‌های فناوری |
 | Hosting | BackgroundService، تنظیمات پردازش و ثبت DI | Class Library؛ نه Executable |
 | ClientSdk | API عمومی انتشار اعلان و ثبت Outbox | بدون EF Core و Telegram.Bot |
 
@@ -234,7 +234,7 @@ Notifications از Microsoft.Extensions.Logging استفاده می‌کند. Pr
 
 ## ۱۳. Migration
 
-Migrationها فقط در Infrastructure تعریف و نگهداری می‌شوند. Pipeline نسخه‌دار SQL Script تولید می‌کند. Deployment پروژه مصرف‌کننده Script را اجرا می‌کند. Hosting هنگام اجرا فقط اتصال دیتابیس و سازگاری Schema را بررسی می‌کند و Migration اجرا نمی‌کند.
+SQL Migrationها فقط در database/migrations تعریف و نگهداری می‌شوند. Pipeline همان اسکریپت نسخه‌دار تست‌شده را منتشر می‌کند. Deployment پروژه مصرف‌کننده Script را اجرا می‌کند. Hosting هنگام اجرا فقط اتصال دیتابیس و سازگاری Schema را بررسی می‌کند و Migration اجرا نمی‌کند.
 
 نام Schema در نسخه اول ثابت است: notifications.
 
@@ -252,12 +252,16 @@ Outbox از گم شدن درخواست در زمان قطعی موقت جلوگ�
 
 ## ۱۶. معیار پذیرش معماری
 
-- [ ] پنج پروژه مطابق مسئولیت‌های تعریف‌شده ساخته شده باشند.
-- [ ] هیچ وابستگی معکوس یا Circular Dependency وجود نداشته باشد.
-- [ ] ClientSdk فاقد EF Core و Telegram.Bot باشد.
-- [ ] Hosting یک Class Library باشد و Executable مستقل نداشته باشد.
-- [ ] هیچ API Endpoint یا Authentication ایجاد نشده باشد.
-- [ ] تمام پروژه‌های اصلی net8.0 و net10.0 را Build کنند.
-- [ ] Exceptionهای BackgroundService به Host انتشار پیدا نکنند.
-- [ ] رویدادهای شروع، اتصال دیتابیس، Schema و خطاها لاگ شوند.
-- [ ] Schema در نسخه اول همواره notifications باشد.
+- [x] پنج پروژه مطابق مسئولیت‌های تعریف‌شده ساخته شده باشند.
+- [x] هیچ وابستگی معکوس یا Circular Dependency وجود نداشته باشد.
+- [x] هیچ پروژه‌ای به EF Core وابسته نباشد و ClientSdk فاقد Telegram.Bot باشد.
+- [x] Hosting یک Class Library باشد و Executable مستقل نداشته باشد.
+- [x] هیچ API Endpoint یا Authentication ایجاد نشده باشد.
+- [x] تمام پروژه‌های اصلی net8.0 و net10.0 را Build کنند.
+- [x] Exceptionهای BackgroundService به Host انتشار پیدا نکنند.
+- [x] رویدادهای شروع، اتصال دیتابیس، Schema و خطاها لاگ شوند.
+- [x] Schema در نسخه اول همواره notifications باشد.
+
+## وضعیت فعلی Persistence
+
+ClientSdk تنها به Domain وابستگی پروژه‌ای دارد. Infrastructure برای خواندن و تغییر Outbox از ADO.NET با پارامترهای صریح، Connection مستقل و Transaction کوتاه Claim استفاده می‌کند. قرارداد Schema نسخه 1 ثابت است؛ Migration منبع مستقل SQL است. تست‌ها با SQL Server واقعی و بدون ORM انجام می‌شوند. نمودارهای مسیر اجرا رابطه فراخوانی Runtime را نمایش می‌دهند و نباید با جهت ProjectReference اشتباه شوند.

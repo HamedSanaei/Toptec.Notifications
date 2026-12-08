@@ -177,7 +177,7 @@ internal sealed class NotificationWorker(
     /// Dispatches a claimed envelope and persists its terminal or retry state under the active lease.
     /// </summary>
     /// <remarks>
-    /// Uses a monotonic remaining lease budget. Caller shutdown cancels delivery, but an acknowledged result can be recorded until lease expiry. Unexpected sender failures become classified retryable failures. Oversized provider metadata is sanitized before storage.
+    /// Uses a monotonic remaining lease budget. Caller shutdown cancels delivery, but an acknowledged result can be recorded until lease expiry. Unexpected dispatcher resolution or sender failures become classified retryable failures. Oversized provider metadata is sanitized before storage.
     /// </remarks>
     /// <param name="message">Claimed notification with its current attempt count and fencing token.</param>
     /// <param name="claimStarted">Monotonic Stopwatch timestamp captured immediately before claiming the batch.</param>
@@ -193,6 +193,7 @@ internal sealed class NotificationWorker(
         var leaseRemaining = options.LeaseDuration - Stopwatch.GetElapsedTime(claimStarted) - TimeSpan.FromSeconds(1);
         if (leaseRemaining <= TimeSpan.Zero)
         {
+            _log.LogWarning(new EventId(1401, "NotificationLeaseElapsed"), "Notification {NotificationId} lease budget elapsed before dispatch; available for recovery.", id);
             return;
         }
 
@@ -211,10 +212,10 @@ internal sealed class NotificationWorker(
             }
             else
             {
-                var dispatcher = scope.ServiceProvider.GetRequiredService<INotificationDispatcher>();
                 try
                 {
                     token.ThrowIfCancellationRequested();
+                    var dispatcher = scope.ServiceProvider.GetRequiredService<INotificationDispatcher>();
                     result = await dispatcher.DispatchAsync(message.Envelope, token)
                         ?? throw new InvalidOperationException("The dispatcher returned no result.");
                 }

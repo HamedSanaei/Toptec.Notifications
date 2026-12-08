@@ -119,3 +119,10 @@ cp database/migrations/V*.sql artifacts/packages/migrations/
 - Enqueue.Timeout مهلت کل عملیات I/O شامل اتصال، درج و خواندن رکورد تکراری است. انقضای مهلت داخلی Failed می‌دهد، ولی لغو توسط فراخواننده OperationCanceledException ایجاد می‌کند. در وضعیت مبهم ثبت، تکرار با همان IdempotencyKey انجام شود.
 
 در ساختار جدید EF Core و ابزار dotnet-ef کاملاً حذف شده‌اند. Artifact Migration از فایل نسخه‌بندی‌شده تست‌شده کپی می‌شود. قرارداد Fluent مصرف‌کننده و نسخه منطقی Schema=1 ثابت مانده است. سازنده سطح پایین SqlServerNotificationOutboxStore اکنون Connection String می‌گیرد؛ APIهای ORM سابق حذف شده‌اند. جزئیات استقرار: [Database migration guide](../database/README.md).
+
+## بازبینی پس از حذف ORM
+
+- حل Dispatcher و Sender از DI در مرز خطای هر پیام انجام می‌شود؛ Exception پیش‌بینی‌نشده آن با DISPATCH_UNEXPECTED_ERROR و Retry محدود مدیریت می‌شود.
+- اگر بودجه Lease پیش از Dispatch تمام شده باشد EventId 1401 ثبت می‌شود و پیام برای Reclaim باقی می‌ماند.
+- قبل از انتشار هر Commit، CI فایل‌های project.assets.json هر پنج کتابخانه، چهار پروژه تست و نمونه را با verify-no-ef.py کنترل می‌کند. نمونه Consumer باید با Cache تازه Restore شود؛ dotnet run --no-build از Restore ناخواسته جلوگیری می‌کند.
+- GitHub CI ریفکتور 3f03b1b موفق بوده است. انتشار Registry، اجرای GitLab و ارسال واقعی Telegram به محیط مقصد وابسته‌اند.

@@ -1,6 +1,6 @@
 # برنامه پیاده‌سازی Toptec.Notifications
 
-این برنامه، اسکلت فعلی را به نسخه قابل استفاده 0.1.0 تبدیل می‌کند. محدوده‌ها بر اساس اسناد طراحی موجود در همین پوشه تعریف شده‌اند. ترتیب اجرا و وابستگی تسک‌ها باید حفظ شود.
+این برنامه چهار مرحله تکمیل‌شده نسخه 0.1.0 و معیارهای پذیرش آن‌ها را ثبت می‌کند. محدوده‌ها بر اساس اسناد طراحی موجود در همین پوشه تعریف شده‌اند. ترتیب اجرا و وابستگی تسک‌ها باید حفظ شود.
 
 ## ترتیب و وابستگی
 
@@ -41,7 +41,7 @@
 
 ### محدوده کار
 - پیاده‌سازی ClientSdk با ADO.NET و Microsoft.Data.SqlClient.
-- طراحی و پیاده‌سازی Schema ثابت notifications و جداول OutboxMessages، SchemaVersions و EF Migration History.
+- طراحی و پیاده‌سازی Schema ثابت notifications و جداول OutboxMessages و SchemaVersions؛ تاریخچه قبلی فقط برای سازگاری حفظ می‌شود.
 - Persistence کامل ADO.NET در Infrastructure و SQL Migration مستقل در database/migrations (جایگزین طرح اولیه EF Core).
 - پیاده‌سازی Idempotency با Unique Index و تشخیص تعارض PayloadHash.
 - پیاده‌سازی Atomic Claim، Lease، LockToken و بازیابی پیام‌های Claim‌شده با Lease منقضی‌شده.
@@ -51,9 +51,9 @@
 
 ### معیارهای پذیرش
 - [x] ClientSdk فاقد وابستگی به EF Core و Telegram.Bot باشد.
-- [x] Migration فقط در Infrastructure تعریف شود.
+- [x] Migration فقط در database/migrations تعریف شود.
 - [x] Schema در تمام محیط‌ها notifications باشد و قابل تنظیم نباشد.
-- [x] اجرای دوباره Migration Script نسخه 0.1.0 روی SQL Server ایمن باشد.
+- [x] اجرای دوباره Migration Script V001 روی SQL Server ایمن باشد.
 - [x] Idempotency در سطح دیتابیس با Unique Index و PayloadHash تضمین شود.
 - [x] Claim چند پردازشگر با Lease و LockToken از پردازش هم‌زمان یک پیام جلوگیری کند.
 - [x] خطای Outbox باعث Rollback عملیات کسب‌وکار نشود.
@@ -99,7 +99,7 @@
 - تکمیل Structured Logging و EventIdهای پایدار؛ عدم ثبت Secretها.
 - تکمیل تست‌های Integration و Consumer Sample.
 - Pack کردن پنج NuGet Package با نسخه هماهنگ 0.1.0 و بررسی Dependency Metadata.
-- تکمیل GitHub Actions و GitLab CI برای Restore، Build، Test، Pack و تولید SQL Artifact.
+- تکمیل GitHub Actions و GitLab CI برای Restore، Build، Test، Pack و انتشار SQL Artifact.
 
 ### معیارهای پذیرش
 - [x] Hosting یک Class Library باشد و Worker/CLI مستقل ایجاد نشود.
@@ -109,9 +109,9 @@
 - [x] هر پنج پروژه و تست‌ها روی هر دو Target Framework سبز باشند.
 - [x] پنج Package با نسخه یکسان تولید شوند.
 - [x] Consumer Sample فقط دو Package رسمی را مستقیماً Reference کند.
-- [ ] Pipeline تمام مراحل اعتبارسنجی را با موفقیت اجرا کند.
+- [x] Pipeline GitHub برای ریفکتور ADO.NET (3f03b1b) با موفقیت اجرا شده است؛ وضعیت Commitهای جدید از Actions بررسی شود.
 
-جزئیات پیاده‌سازی و اجرای محلی در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) آمده است. آخرین معیار (اجرای موفق Pipeline راه‌دور) تنها پس از مشاهده نتیجه CI علامت می‌خورد.
+جزئیات پیاده‌سازی و اجرای محلی در [HOSTING-AND-RELEASE.md](HOSTING-AND-RELEASE.md) آمده است. نتیجه GitHub CI ریفکتور ADO.NET در [Run 48060872256](https://github.com/HamedSanaei/Toptec.Notifications/actions/runs/48060872256) موفق است. اجرای GitLab CI و انتشار Registry جداگانه نیازمند تأیید است.
 
 ## پیگیری تسک‌ها در GitHub
 

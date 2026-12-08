@@ -1,7 +1,7 @@
 # مستندات فنی Toptec.Notifications
 
 **نسخه محصول:** 0.1.0  
-**وضعیت:** سند مبنای طراحی و پیاده‌سازی نسخه اول  
+**وضعیت:** راهنمای پیاده‌سازی موجود و محدودیت‌های نسخه اول
 **زبان مستندات:** فارسی  
 **محل مستندات:** پوشه docs در مخزن Toptec.Notifications
 
@@ -33,10 +33,10 @@ flowchart TB
     subgraph Consumer["برنامه مصرف‌کننده — یک Process"]
         direction TB
         Business["منطق کسب‌وکار Insurance AI"]
-        SDK["ClientSdk<br/>ثبت درخواست در Outbox"]
+        SDK["ClientSdk<br/>ثبت درخواست در Outbox با ADO.NET"]
         Hosting["Hosting<br/>BackgroundService"]
         App["Application<br/>پردازش و Dispatch"]
-        Infra["Infrastructure<br/>SQL و Telegram"]
+        Infra["Infrastructure<br/>ADO.NET و Telegram"]
         Business --> SDK
         Hosting --> App
         App --> Infra
@@ -71,7 +71,7 @@ flowchart TB
 - نام Schema در نسخه اول ثابت و غیرقابل تنظیم است: notifications.
 - Outbox در دیتابیس همان پروژه مصرف‌کننده قرار می‌گیرد.
 - ClientSdk و Infrastructure از ADO.NET استفاده می‌کنند؛ Migration مستقل در database/migrations نگهداری می‌شود.
-- Migrationها فقط در Infrastructure تعریف و نگهداری می‌شوند؛ Migration Script در Pipeline تولید و توسط Deployment مصرف‌کننده اجرا می‌شود.
+- SQL Migration فقط در database/migrations نگهداری می‌شود؛ CI همان فایل تست‌شده را منتشر و Deployment مصرف‌کننده آن را اجرا می‌کند.
 - Hosting یک Class Library است و BackgroundService را داخل Host موجود Insurance AI اجرا می‌کند.
 - Self-Healing، Supervisor، Worker مستقل، CLI و Docker مستقل در نسخه اول وجود ندارند.
 - خطاهای BackgroundService باید در مرز خود سرویس مدیریت و ثبت شوند و به Host مصرف‌کننده انتشار پیدا نکنند.
@@ -82,7 +82,7 @@ flowchart TB
 
 ## نکته مهم درباره وضعیت سند
 
-این مستندات تصمیمات معماری توافق‌شده را مشخص می‌کنند و مبنای پیاده‌سازی نسخه 0.1.0 هستند. وجود نمونه کد در مستندات به معنی پیاده‌سازی یا انتشار Package نیست. هر قابلیت پس از پیاده‌سازی باید با تست‌های تعریف‌شده در مستندات تأیید شود.
+چهار مرحله اصلی پیاده‌سازی شده‌اند. این اسناد نسخه فعلی را توضیح می‌دهند؛ قابلیت‌های آینده، محدودیت‌ها و موارد نیازمند تأیید محیط مقصد جداگانه مشخص شده‌اند. ساخت Package به معنی انتشار در Registry نیست. [README اصلی](../README.md) نقطه شروع نصب و [راهنمای Migration](../database/README.md) مرجع استقرار دیتابیس است.
 
 ## برنامه پیاده‌سازی
 

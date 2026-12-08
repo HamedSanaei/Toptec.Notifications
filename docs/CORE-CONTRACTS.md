@@ -8,7 +8,7 @@
 - Application قراردادهای Dispatch، ارسال Channel و طبقه‌بندی خطا را تعریف می‌کند.
 - Domain به هیچ پروژه یا فناوری زیرساختی وابسته نیست.
 - Application فقط Domain را Reference می‌کند.
-- هیچ Provider واقعی، Repository، SQL، EF Core، Telegram.Bot یا BackgroundService در این Task پیاده‌سازی نمی‌شود.
+- Domain و Application به Provider، SQL، ORM، Telegram.Bot یا Hosting وابسته نیستند؛ پیاده‌سازی‌های واقعی در لایه‌های جداگانه تکمیل شده‌اند.
 
 ## ۲. مدل درخواست و Envelope
 
@@ -55,7 +55,7 @@ NotificationContent قابل توسعه است. TextContent متن غیرخال�
 - شناسه Envelope نباید Guid.Empty باشد.
 - زمان ایجاد Envelope باید تعیین شده باشد.
 - PayloadVersion باید عددی بزرگ‌تر از صفر باشد و مقدار پیش‌فرض نامعتبر ندارد.
-- Domain در این مرحله محدودیت طول وابسته به SQL تعریف نمی‌کند؛ طول ستون‌ها در Task 2 تثبیت می‌شود.
+- Domain محدودیت طول وابسته به SQL تعریف نمی‌کند؛ ClientSdk پیش از I/O محدودیت SourceSystem=128، IdempotencyKey=256، Recipient=512 و CorrelationId=128 را اعمال می‌کند.
 
 ## ۵. نتیجه Publish
 
@@ -91,7 +91,7 @@ Exceptionهای Provider را به NotificationErrorClassification مستقل ا
 - Failure باید NotificationErrorClassification داشته باشد.
 - متن Exception و اطلاعات حساس بخشی از این قرارداد نیستند.
 
-این Task فقط Portها و مدل نتیجه را تعریف می‌کند؛ Dispatcher، Sender و Error Classifier واقعی در Taskهای بعدی پیاده‌سازی خواهند شد.
+Dispatcher و RetryPolicy در Application و Sender و Error Classifier تلگرام در Infrastructure پیاده‌سازی شده‌اند.
 
 ## ۷. مرزهای وابستگی
 
@@ -104,3 +104,7 @@ Exceptionهای Provider را به NotificationErrorClassification مستقل ا
 | Hosting | Application، Infrastructure و ClientSdk |
 
 Architecture Tests این جهت وابستگی‌ها، نبود چرخه و نبود وابستگی‌های ممنوع در Core را بررسی می‌کنند.
+
+## قرارداد عملیاتی فعلی
+
+INotificationOutboxStore Claim اتمیک و سه تغییر وضعیت دارای Token و Lease را تعریف می‌کند. پیاده‌سازی ADO.NET این قرارداد در Infrastructure قرار دارد. خروجی Claim می‌تواند خالی یا کوچک‌تر از Batch درخواستی باشد؛ پیام‌های Payload نامعتبر داخل Transaction به DeadLetter منتقل می‌شوند. نتیجه false از تغییر وضعیت یعنی مالکیت معتبر تأیید نشده است. Publisher و Delivery نتیجه‌های جداگانه دارند؛ هیچ‌کدام تضمین Exactly-Once خارجی نیستند.

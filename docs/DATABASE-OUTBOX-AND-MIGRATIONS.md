@@ -210,9 +210,9 @@ Retry ثبت Outbox در ClientSdk از Retry ارسال Telegram جداست.
 
 ## ۱۲. Retention و پاک‌سازی
 
-سیاست Retention باید قابل تنظیم و مستند باشد. حذف رکوردهای Sent نباید بدون بررسی باعث از بین رفتن سابقه Idempotency شود. یکی از راه‌ها نگهداری کلیدهای Idempotency در ساختاری مستقل برای بازه اعتبار تعریف‌شده است.
+در نسخه فعلی پاک‌سازی خودکار یا Retention قابل تنظیم پیاده‌سازی نشده است؛ سیاست نگهداری باید توسط عملیات تعیین شود. حذف رکوردهای Sent نباید بدون بررسی باعث از بین رفتن سابقه Idempotency شود. یکی از راه‌ها نگهداری کلیدهای Idempotency در ساختاری مستقل برای بازه اعتبار تعریف‌شده است.
 
-مدت نگهداری و روش پاک‌سازی، پارامتر عملیاتی است که پیش از Release باید مقدار نهایی آن مشخص شود.
+مدت نگهداری و روش پاک‌سازی، تصمیم عملیاتی محیط مصرف‌کننده است؛ حذف بدون کنترل، سابقه Idempotency را از بین می‌برد.
 
 ## ۱۳. SQL Migration نسخه‌بندی‌شده
 
@@ -225,9 +225,9 @@ database/
     └── V001__InitialOutbox.sql
 ~~~
 
-اسکریپت V001 در یک تراکنش مستقل با XACT_ABORT و TRY/CATCH اجرا می‌شود. Application Lock مانع اجرای هم‌زمان Migration توسط چند Deployment می‌شود. در دیتابیس خالی، Schema ثابت و دو جدول و Indexها و Constraintها و رکورد Version=1 ساخته می‌شوند. در دیتابیس سازگار نسخه ۱، اسکریپت هیچ رکوردی را حذف، بازنویسی یا دوباره ایجاد نمی‌کند. ستون‌ها، نوع، طول، nullability، Collation کلید Idempotency، Indexها و وجود Constraintهای فعال و معتبر بررسی می‌شوند؛ Schema ناقص یا نسخه نامعتبر باعث خطا و Rollback می‌شود. این اعتبارسنجی جایگزین بازبینی دستی تغییرات DDL غیرمجاز نیست.
+اسکریپت V001 در یک تراکنش مستقل با XACT_ABORT و TRY/CATCH اجرا می‌شود. Application Lock مانع اجرای هم‌زمان Migration توسط چند Deployment می‌شود. در دیتابیس خالی، Schema ثابت و دو جدول و Indexها و Constraintها و رکورد Version=1 ساخته می‌شوند. در دیتابیس سازگار نسخه ۱، اسکریپت هیچ رکوردی را حذف، بازنویسی یا دوباره ایجاد نمی‌کند. ستون‌ها، نوع، طول، nullability، Collation کلید Idempotency، Indexها و وجود Constraintهای فعال و معتبر، Primary Key واقعی و غیرفعال بودن IGNORE_DUP_KEY بررسی می‌شوند؛ Schema ناقص یا نسخه نامعتبر باعث خطا و Rollback می‌شود. این اعتبارسنجی جایگزین بازبینی دستی تغییرات DDL غیرمجاز نیست.
 
-Pipeline همان فایل تست‌شده را بدون تولید مجدد در artifacts/packages/migrations منتشر می‌کند. Deployment مصرف‌کننده باید اسکریپت را روی دیتابیس هدف با حساب مجاز DDL، خارج از تراکنش قبلی و پیش از فعال کردن Worker اجرا کند. Runtime هیچ Migrationای اجرا نمی‌کند. برای دیتابیس قدیمی دارای نسخه ۱، V001 صرفاً سازگاری را بررسی می‌کند و تاریخچه و داده‌ها را حفظ می‌کند. اسکریپت قدیمی فقط Fixture تست است و نباید در Deployment جدید اجرا شود.
+Pipeline همان فایل تست‌شده را بدون تولید مجدد در artifacts/packages/migrations منتشر می‌کند. Deployment مصرف‌کننده باید اسکریپت را روی دیتابیس هدف با حساب مجاز DDL، در Session اختصاصی، خارج از تراکنش قبلی با IMPLICIT_TRANSACTIONS OFF و پیش از فعال کردن Worker اجرا کند. Runtime هیچ Migrationای اجرا نمی‌کند. برای دیتابیس قدیمی دارای نسخه ۱، V001 صرفاً سازگاری را بررسی می‌کند و تاریخچه و داده‌ها را حفظ می‌کند. اسکریپت قدیمی فقط Fixture تست است و نباید در Deployment جدید اجرا شود.
 
 ~~~mermaid
 flowchart LR
@@ -289,3 +289,7 @@ Claim و تغییر وضعیت توسط Hosting به SourceSystem تنظیم‌�
 ## Persistence یکپارچه با ADO.NET
 
 همه عملیات Publisher، Claim، Schema Probe و تغییر وضعیت با Microsoft.Data.SqlClient و پارامترهای SQL انجام می‌شوند. هر عملیات Connection مستقل با Enlist=false دارد. Claim تراکنش کوتاه ReadCommitted دارد و تغییر وضعیت با یک UPDATE و شرط SourceSystem، Processing، LockToken و Lease فعال بر اساس ساعت SQL Server انجام می‌شود. هیچ ORM یا DbContext در Runtime و تست‌ها وجود ندارد. OUTPUT INTO و SELECT COUNT(*) نتیجه دقیق تغییر ردیف را مستقل از شمارش ردیف‌های Trigger و NOCOUNT مشخص می‌کنند.
+
+## سخت‌گیری در Migration و ثبت پیام
+
+V001 تراکنش فعال یا IMPLICIT_TRANSACTIONS را قبل از تغییر تنظیمات Session با RAISERROR رد می‌کند تا تراکنش فراخواننده Rollback نشود. بررسی Index شامل is_primary_key، ignore_dup_key و is_hypothetical و بررسی ستون شامل computed/identity است. Publisher با OUTPUT INTO و SELECT COUNT(*) ثبت دقیق یک ردیف را تأیید می‌کند؛ اگر Index ناسازگار با IGNORE_DUP_KEY درج را بی‌صدا رد کند، نتیجه Failed خواهد بود، نه Queued. Runtime Probe سبک است و همه تعریف‌های DDL را بررسی نمی‌کند؛ V001 و بازبینی DBA لازم‌اند. Trigger سفارشی روی Outbox پشتیبانی رسمی ندارد؛ تغییرات دستی DDL ممنوع است.

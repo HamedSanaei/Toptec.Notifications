@@ -8,13 +8,15 @@
     <ProjectReference Include="..\..\src\Toptec.Notifications.Hosting\Toptec.Notifications.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Toptec.Notifications.ClientSdk\Toptec.Notifications.ClientSdk.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\..\artifacts\0.1.0\notifications-migration-0.1.0.sql"
-          Link="notifications-migration-0.1.0.sql"
-          CopyToOutputDirectory="PreserveNewest"
-          Condition="Exists('..\..\artifacts\0.1.0\notifications-migration-0.1.0.sql')" />
+    <None Include="..\..\database\migrations\*.sql"
+          Link="migrations\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\LegacyV001.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-﻿IF OBJECT_ID(N'[notifications].[__EFMigrationsHistory]') IS NULL
+IF OBJECT_ID(N'[notifications].[__EFMigrationsHistory]') IS NULL
 BEGIN
     IF SCHEMA_ID(N'notifications') IS NULL EXEC(N'CREATE SCHEMA [notifications];');
     CREATE TABLE [notifications].[__EFMigrationsHistory] (

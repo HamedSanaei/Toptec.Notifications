@@ -68,7 +68,7 @@ Migration قبل از Deploy نسخه‌ای که به Schema جدید نیاز 
 - Domain به هیچ پروژه‌ای وابسته نباشد.
 - Application فقط به Domain وابسته باشد.
 - Infrastructure به Application و Domain وابسته باشد.
-- ClientSdk به EF Core و Telegram.Bot وابسته نباشد.
+- هیچ پکیج Runtime به EF Core وابسته نباشد و ClientSdk به Telegram.Bot وابسته نباشد.
 - Hosting فقط نقطه اتصال Host و اجزای داخلی باشد.
 - هیچ Circular Dependency وجود نداشته باشد.
 - هیچ وابستگی به IdentityServer، ASP.NET Core Endpoint یا Insurance AI وجود نداشته باشد.

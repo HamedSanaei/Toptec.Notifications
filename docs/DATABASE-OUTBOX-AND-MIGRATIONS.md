@@ -23,20 +23,18 @@ flowchart TB
 
     Outbox["OutboxMessages"]
     Version["SchemaVersions"]
-    History["__EFMigrationsHistory"]
 
     DB --> Business
     DB --> N
     N --> Outbox
     N --> Version
-    N --> History
 
     classDef business fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:2px
     classDef notification fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
     classDef db fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:2px
 
     class Business business
-    class N,Outbox,Version,History notification
+    class N,Outbox,Version notification
     class DB db
 ~~~
 
@@ -46,16 +44,16 @@ flowchart TB
 |---|---|
 | انتخاب دیتابیس و Connection String | مصرف‌کننده |
 | انتخاب نام Schema | Notifications؛ ثابت notifications |
-| تعریف جدول‌ها | Infrastructure |
-| تعریف و نگهداری Migration | Infrastructure |
-| تولید SQL Script | Pipeline Notifications |
+| تعریف جدول‌ها | database/migrations |
+| تعریف و نگهداری Migration | database/migrations |
+| انتشار SQL Script نسخه‌بندی‌شده | Pipeline Notifications |
 | اجرای Script | Deployment مصرف‌کننده |
 | بررسی سازگاری Schema | Hosting/Infrastructure |
 | اجرای Migration در Startup | انجام نمی‌شود |
 
 ## ۴. جدول OutboxMessages
 
-ساختار نسخه اول در EF Entity Configuration و Migration تثبیت شده است:
+ساختار نسخه اول در اسکریپت V001__InitialOutbox.sql تثبیت شده است:
 
 | ستون | نوع SQL | محدودیت / کاربرد |
 |---|---|---|
@@ -88,16 +86,11 @@ Check Constraintها مقادیر Channel و Status، مثبت بودن PayloadV
 
 توکن ربات، رمز Proxy و Connection String نباید در Payload یا ستون‌های Outbox ذخیره شوند.
 
-## ۵. SchemaVersions و Migration History
+## ۵. SchemaVersions و تاریخچه نسخه
 
-دو مفهوم از هم جدا هستند:
+جدول SchemaVersions شامل Component به‌عنوان کلید اصلی، Version و UpdatedAt است. اسکریپت V001 رکورد Toptec.Notifications با Version برابر 1 را درج می‌کند. نسخه Schema مستقل از Product/NuGet و Payload Version است.
 
-1. Migration History نشان می‌دهد کدام Migrationهای EF Core روی دیتابیس اعمال شده‌اند.
-2. SchemaVersions نسخه منطقی Schema مورد انتظار Notifications را نگهداری می‌کند.
-
-جدول SchemaVersions شامل Component به‌عنوان کلید اصلی، Version و UpdatedAt است. Migration اولیه رکورد Toptec.Notifications با Version برابر 1 را درج می‌کند. نسخه Schema مستقل از Product/NuGet و Payload Version است.
-
-جدول تاریخچه EF Core با نام ثابت __EFMigrationsHistory در Schema اختصاصی notifications قرار می‌گیرد. نام Schema و جدول History در DbContext و تنظیمات EF ثابت است و از مصرف‌کننده دریافت نمی‌شود.
+Runtime فقط جدول OutboxMessages، جدول SchemaVersions و رکورد نسخه منطقی را بررسی می‌کند. هیچ وابستگی به EF Core یا جدول __EFMigrationsHistory ندارد. در دیتابیس نسخه قبلی، جدول تاریخچه EF بدون تغییر باقی می‌ماند؛ در دیتابیس جدید اصلاً ایجاد نمی‌شود.
 
 ## ۶. وضعیت‌های پیام
 
@@ -109,7 +102,7 @@ stateDiagram-v2
     Processing --> RetryScheduled: خطای موقت
     Processing --> DeadLetter: خطای دائمی یا اتمام تلاش
     RetryScheduled --> Processing: زمان Retry
-    Processing --> Pending: Lease منقضی شده
+    Processing --> Processing: Reclaim پس از انقضای Lease
     Sent --> [*]
     DeadLetter --> [*]
 ~~~
@@ -166,7 +159,7 @@ sequenceDiagram
 - Update نتیجه فقط با ترکیب Id، Status=Processing و LockToken معتبر انجام می‌شود؛ نتیجه Claim قدیمی پس از Reclaim دیگر قابل ثبت نیست.
 - پیام Processing با LockedUntil منقضی‌شده دوباره قابل Claim است و LockToken جدید دریافت می‌کند.
 - RetryScheduled فقط وقتی NextAttemptAt فرا رسیده باشد قابل Claim است.
-- در پردازش‌های طولانی، تمدید Lease در صورت نیاز باید در Taskهای پردازش پیاده‌سازی شود.
+- تمدید Lease فعلاً پشتیبانی نمی‌شود؛ RequestTimeout باید کمتر از Lease باشد.
 - ارسال HTTP به Provider داخل تراکنش Claim یا دیتابیس انجام نمی‌شود.
 
 ## ۹. تراکنش مستقل از فروش
@@ -221,29 +214,26 @@ Retry ثبت Outbox در ClientSdk از Retry ارسال Telegram جداست.
 
 مدت نگهداری و روش پاک‌سازی، پارامتر عملیاتی است که پیش از Release باید مقدار نهایی آن مشخص شود.
 
-## ۱۳. Migration Script
+## ۱۳. SQL Migration نسخه‌بندی‌شده
 
-هیچ Worker CLI و دستور migrate در نسخه اول وجود ندارد.
-
-Pipeline Notifications از Migrationهای Infrastructure یک SQL Script نسخه‌دار و Idempotent تولید می‌کند. Artifact نسخه اول در مسیر زیر قرار دارد:
+منبع قطعی DDL در مسیر زیر است:
 
 ~~~text
-artifacts/
-└── 0.1.0/
-    └── notifications-migration-0.1.0.sql
+database/
+├── README.md
+└── migrations/
+    └── V001__InitialOutbox.sql
 ~~~
 
-Script با EF Core migrations script و گزینه Idempotent تولید شده است. اجرای دوباره آن با بررسی MigrationId در notifications.__EFMigrationsHistory ایمن است؛ در اجرای اول Schema، History، OutboxMessages، SchemaVersions و Indexها ایجاد و SchemaVersion اولیه ثبت می‌شود.
+اسکریپت V001 در یک تراکنش مستقل با XACT_ABORT و TRY/CATCH اجرا می‌شود. Application Lock مانع اجرای هم‌زمان Migration توسط چند Deployment می‌شود. در دیتابیس خالی، Schema ثابت و دو جدول و Indexها و Constraintها و رکورد Version=1 ساخته می‌شوند. در دیتابیس سازگار نسخه ۱، اسکریپت هیچ رکوردی را حذف، بازنویسی یا دوباره ایجاد نمی‌کند. ستون‌ها، نوع، طول، nullability، Collation کلید Idempotency، Indexها و وجود Constraintهای فعال و معتبر بررسی می‌شوند؛ Schema ناقص یا نسخه نامعتبر باعث خطا و Rollback می‌شود. این اعتبارسنجی جایگزین بازبینی دستی تغییرات DDL غیرمجاز نیست.
 
-Deployment پروژه مصرف‌کننده این Script را روی دیتابیس خودش اجرا می‌کند. Script به‌صورت Integration Test دو بار متوالی روی SQL Server اجرا می‌شود تا Idempotency واقعی آن بررسی شود.
-
-### مسیر Migration
+Pipeline همان فایل تست‌شده را بدون تولید مجدد در artifacts/packages/migrations منتشر می‌کند. Deployment مصرف‌کننده باید اسکریپت را روی دیتابیس هدف با حساب مجاز DDL، خارج از تراکنش قبلی و پیش از فعال کردن Worker اجرا کند. Runtime هیچ Migrationای اجرا نمی‌کند. برای دیتابیس قدیمی دارای نسخه ۱، V001 صرفاً سازگاری را بررسی می‌کند و تاریخچه و داده‌ها را حفظ می‌کند. اسکریپت قدیمی فقط Fixture تست است و نباید در Deployment جدید اجرا شود.
 
 ~~~mermaid
 flowchart LR
-    M["Infrastructure Migrations"]
+    M["Versioned SQL source"]
     CI["Notifications CI"]
-    SQL["Idempotent SQL Script"]
+    SQL["Tested V001 artifact"]
     Deploy["Consumer Deployment"]
     DB[("Consumer DB")]
     Check["Startup Schema Check"]
@@ -278,9 +268,9 @@ Hosting در شروع پردازش:
 
 - [x] Schema در تمام محیط‌ها notifications باشد.
 - [x] ClientSdk هیچ Migrationای اجرا نکند.
-- [x] Migration فقط در Infrastructure نگهداری شود.
-- [x] Script نسخه‌دار و Idempotent تولید و روی SQL Server دو بار اجرا شود.
-- [x] SchemaVersions و EF Migration History قابل بررسی باشند.
+- [x] Migration فقط در database/migrations نگهداری شود.
+- [x] Script نسخه‌دار و Idempotent نگهداری و روی SQL Server دو بار اجرا شود.
+- [x] SchemaVersions قابل بررسی باشد؛ تاریخچه قدیمی بدون تغییر حفظ شود.
 - [x] Claim در اجرای هم‌زمان چند پردازشگر اتمیک باشد.
 - [x] PayloadHash، نسخه و metadata هنگام Claim اعتبارسنجی شوند و Payload نامعتبر بدون متوقف کردن Batch به DeadLetter برود.
 - [x] LockToken در Update نتیجه بررسی شود و Token قدیمی بعد از Reclaim رد شود.
@@ -295,3 +285,7 @@ Hosting در شروع پردازش:
 Claim و تغییر وضعیت توسط Hosting به SourceSystem تنظیم‌شده محدود شده‌اند. مقایسه Claim با Collation دودویی انجام می‌شود تا پیام سرویس دیگر اشتباهاً ارسال نشود. نام منبع ثابت است؛ از نام‌های متمایز فقط از نظر بزرگی/کوچکی حروف یا سایر تفاوت‌های نامتمایز در Collation دیتابیس استفاده نکنید، زیرا Unique Index موجود برای SourceSystem از Collation دیتابیس پیروی می‌کند. API سطح پایین Store بدون فیلتر برای ابزارهای مدیریتی و تست باقی مانده است. این اصلاح به Migration جدید نیاز ندارد.
 
 جست‌وجوی پیام تکراری در Publisher نیز SourceSystem را با Collation دودویی مقایسه می‌کند؛ در صورت برخورد Unique Index به علت نام‌های معادل در Collation دیتابیس، نتیجه Failed خواهد بود و شناسه پیام منبع دیگر برگردانده نمی‌شود.
+
+## Persistence یکپارچه با ADO.NET
+
+همه عملیات Publisher، Claim، Schema Probe و تغییر وضعیت با Microsoft.Data.SqlClient و پارامترهای SQL انجام می‌شوند. هر عملیات Connection مستقل با Enlist=false دارد. Claim تراکنش کوتاه ReadCommitted دارد و تغییر وضعیت با یک UPDATE و شرط SourceSystem، Processing، LockToken و Lease فعال بر اساس ساعت SQL Server انجام می‌شود. هیچ ORM یا DbContext در Runtime و تست‌ها وجود ندارد. OUTPUT INTO و SELECT COUNT(*) نتیجه دقیق تغییر ردیف را مستقل از شمارش ردیف‌های Trigger و NOCOUNT مشخص می‌کنند.

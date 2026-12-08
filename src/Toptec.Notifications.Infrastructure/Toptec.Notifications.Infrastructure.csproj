@@ -2,16 +2,12 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>Toptec.Notifications.Infrastructure</PackageId>
-    <Description>SQL Server persistence, migrations and channel providers for Toptec.Notifications.</Description>
+    <Description>ADO.NET SQL Server persistence and channel providers for Toptec.Notifications.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Toptec.Notifications.Application\Toptec.Notifications.Application.csproj" />
     <ProjectReference Include="..\Toptec.Notifications.Domain\Toptec.Notifications.Domain.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Telegram.Bot" />

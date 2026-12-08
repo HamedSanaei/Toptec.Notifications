@@ -56,11 +56,12 @@ jobs:
         run: |
           dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
           dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
+          python3 scripts/verify-no-ef.py
 
-      - name: Generate idempotent SQL migration artifact
+      - name: Copy versioned SQL migration artifacts
         run: |
-          dotnet tool restore
-          dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infrastructure --framework net8.0 --configuration Release --no-build --output artifacts/packages/notifications-migration-0.1.0.sql
+          mkdir -p artifacts/packages/migrations
+          cp database/migrations/V*.sql artifacts/packages/migrations/
 
       - name: Upload packages and SQL
         uses: actions/upload-artifact@v4

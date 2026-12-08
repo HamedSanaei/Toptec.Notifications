@@ -189,6 +189,19 @@ public sealed class DependencyRulesTests
     }
 
     /// <summary>
+    /// Prevents any runtime project from adding Entity Framework Core references.
+    /// </summary>
+    [Fact]
+    public void Runtime_projects_do_not_reference_entity_framework()
+    {
+        foreach (var project in ProjectNames)
+        {
+            Assert.DoesNotContain(ReadPackageReferences(project), package =>
+                package.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>
     /// Compares actual and expected project references without depending on declaration order.
     /// </summary>
     /// <param name="projectName">Project name corresponding to a copied project file.</param>

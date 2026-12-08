@@ -1,4 +1,5 @@
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using System.Data;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toptec.Notifications.ClientSdk.Models;
 using Toptec.Notifications.ClientSdk.Publishing;
@@ -39,8 +40,7 @@ public sealed class IdempotencyCollationIntegrationTests
         Assert.Equal(NotificationPublishStatus.Queued, lowerCase.Status);
         Assert.NotEqual(upperCase.NotificationId, lowerCase.NotificationId);
 
-        await using var context = database.CreateDbContext();
-        Assert.Equal(2, await context.OutboxMessages.CountAsync());
+        Assert.Equal(2, (await database.ReadRowsAsync()).Count);
     }
 
     /// <summary>

@@ -4,7 +4,7 @@
 
 این سند نشان می‌دهد یک پروژه مانند Insurance AI چگونه Notifications را نصب و پیکربندی می‌کند، BackgroundService را داخل Host موجود اجرا می‌کند و از ClientSdk برای انتشار پیام استفاده می‌کند.
 
-مصرف‌کننده نباید با جزئیات داخلی EF Core، Repository، Telegram.Bot یا پردازش Outbox درگیر شود.
+مصرف‌کننده نباید با جزئیات داخلی ADO.NET، Repository، Telegram.Bot یا پردازش Outbox درگیر شود.
 
 ## ۲. دو Package رسمی مصرف‌کننده
 
@@ -271,7 +271,7 @@ PublishAsync تراکنش فروش را به اشتراک نمی‌گذارد و
 ## ۱۱. مواردی که مصرف‌کننده نباید انجام دهد
 
 - نصب مستقیم Telegram.Bot.
-- ساخت Repository یا DbContext موازی برای جدول Outbox.
+- ساخت Repository موازی یا تغییر مستقیم جدول Outbox.
 - اجرای Migration در Startup.
 - افزودن API Endpoint یا Authentication برای Notifications.
 - قرار دادن Bot Token در کد یا فایل‌های Commitشده.

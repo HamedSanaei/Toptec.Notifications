@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.Data.SqlClient;
 
 namespace Toptec.Notifications.Infrastructure.Persistence;
@@ -6,7 +7,7 @@ namespace Toptec.Notifications.Infrastructure.Persistence;
 /// Checks SQL connectivity and the logical schema version without applying migrations.
 /// </summary>
 /// <remarks>
-/// The caller owns returned connections. The schema check verifies required tables and the version marker, not every column or permission.
+/// The caller owns returned connections. The schema check verifies two runtime tables and the logical version marker, not every column or permission.
 /// </remarks>
 /// <param name="connectionString">SQL Server connection string; keep credentials private.</param>
 public sealed class NotificationSchemaProbe(string connectionString)
@@ -58,12 +59,11 @@ public sealed class NotificationSchemaProbe(string connectionString)
         command.CommandText = """
             IF OBJECT_ID(N'notifications.SchemaVersions', N'U') IS NULL
                 OR OBJECT_ID(N'notifications.OutboxMessages', N'U') IS NULL
-                OR OBJECT_ID(N'notifications.__EFMigrationsHistory', N'U') IS NULL
                 SELECT CAST(NULL AS int);
             ELSE
                 SELECT [Version] FROM [notifications].[SchemaVersions] WHERE [Component] = @Component;
             """;
-        command.Parameters.AddWithValue("@Component", NotificationsDbContext.SchemaComponent);
+        command.Parameters.Add("@Component", SqlDbType.NVarChar, 128).Value = NotificationSchema.Component;
         var version = await command.ExecuteScalarAsync(cancellationToken);
         return version is int value ? value : null;
     }

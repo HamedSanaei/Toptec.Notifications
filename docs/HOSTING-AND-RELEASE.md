@@ -72,13 +72,13 @@ services.AddToptecNotifications(o =>
 - هنگام ثبت DI اتصال SQL یا Telegram برقرار نمی‌شود. AddToptecNotifications طبق قرارداد Task 1 ورودی نامعتبر و ثبت تکراری را همان زمان رد می‌کند؛ اعتبارسنجی Worker و Telegram بعد از شروع BackgroundService انجام می‌شود.
 - ثبت دوباره AddBackgroundProcessing و AddTelegram بدون ساخت نمونه دوم نادیده گرفته می‌شود (تنظیمات اولین ثبت حفظ می‌شوند).
 - با Enabled=false پردازش و تست اتصال انجام نمی‌شود؛ Publisher همچنان Outbox را ثبت می‌کند. اگر Provider یک کانال ثبت نشده باشد، پیام آن کانال با CHANNEL_NOT_CONFIGURED به DeadLetter می‌رود.
-- در Startup فقط جدول‌های OutboxMessages، SchemaVersions، __EFMigrationsHistory و رکورد نسخه ۱ بررسی می‌شوند؛ هیچ Migration یا EnsureCreated اجرا نمی‌شود.
+- در Startup فقط جدول‌های OutboxMessages، SchemaVersions و رکورد نسخه ۱ بررسی می‌شوند؛ هیچ Migration اجرا نمی‌شود.
 - خطای SQL قابل بازیابی موجب Poll مجدد و بررسی دوباره اتصال می‌شود؛ ناسازگاری Schema و خطای پیش‌بینی‌نشده پردازش را متوقف می‌کنند، نه Host. هیچ HostOptions یا StopApplication تغییر نمی‌کند.
 - Logger مصرف‌کننده استفاده می‌شود؛ برای استثناهای غیرمنتظره، نوع Exception و برای SQL شماره خطا ثبت می‌شود، نه Message خام، ConnectionString، Token، ProxyPassword یا Payload. عمداً StackTrace خام نیز ثبت نمی‌شود تا احتمال افشای جزئیات حساس کاهش یابد.
 
 ## رفتار Retry و Lease
 
-Claim در موج‌های حداکثر MaxConcurrency انجام می‌شود تا پیام‌ها با Lease فعال در صف محلی منتظر نمانند. هر پیام Scope مستقل دیتابیس دارد؛ DbContext بین Taskهای هم‌زمان مشترک نیست. مهلت ارسال از زمان سپری‌شده یکنواخت (Stopwatch) پس از شروع Claim محاسبه می‌شود، نه اختلاف ساعت UTC میزبان و SQL Server. در Shutdown ارسال جدید لغو می‌شود، ولی نتیجه‌ای که Provider بالفعل تأیید کرده تا پایان Lease فرصت ثبت دارد. Host مطابق ShutdownTimeout خود منتظر می‌ماند؛ قطع اجباری همچنان ممکن است. تغییر وضعیت با LockToken انجام می‌شود و Lease منقضی شده توسط Claim بعدی بازیابی می‌شود.
+Claim در موج‌های حداکثر MaxConcurrency انجام می‌شود تا پیام‌ها با Lease فعال در صف محلی منتظر نمانند. هر پیام Scope مستقل دارد؛ هر عملیات SQL یک Connection مستقل از Pool می‌گیرد و Connection بین Taskهای هم‌زمان مشترک نیست. مهلت ارسال از زمان سپری‌شده یکنواخت (Stopwatch) پس از شروع Claim محاسبه می‌شود، نه اختلاف ساعت UTC میزبان و SQL Server. در Shutdown ارسال جدید لغو می‌شود، ولی نتیجه‌ای که Provider بالفعل تأیید کرده تا پایان Lease فرصت ثبت دارد. Host مطابق ShutdownTimeout خود منتظر می‌ماند؛ قطع اجباری همچنان ممکن است. تغییر وضعیت با LockToken انجام می‌شود و Lease منقضی شده توسط Claim بعدی بازیابی می‌شود.
 
 Retry از تأخیر نمایی استفاده می‌کند: InitialDelay × 2^(AttemptCount-1) تا سقف MaxDelay. RetryAfter اعلام‌شده توسط Provider اگر بزرگ‌تر باشد بر سقف محلی اولویت دارد. در خطای دائمی یا رسیدن به MaxAttempts، پیام به DeadLetter می‌رود. در صورت ارسال موفق به Telegram و قطع فرآیند پیش از ثبت Sent، امکان ارسال تکراری باقی است؛ تضمین At-Least-Once است.
 
@@ -92,8 +92,8 @@ dotnet pack Toptec.Notifications.sln -c Release --no-build -o artifacts/packages
 python scripts/verify-packages.py artifacts/packages
 dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
 dotnet build samples/Consumer/Consumer.csproj -c Release --no-restore
-dotnet tool restore
-dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infrastructure --framework net8.0 --configuration Release --no-build --output artifacts/packages/notifications-migration-0.1.0.sql
+mkdir -p artifacts/packages/migrations
+cp database/migrations/V*.sql artifacts/packages/migrations/
 ~~~
 
 برای اجرای Integration Test واقعی، TOPTEC_NOTIFICATIONS_TEST_CONNECTION_STRING باید به SQL Server تستی با مجوز ایجاد و حذف دیتابیس‌های موقت اشاره کند. Pipelineهای GitHub و GitLab از SQL Server موقت CI استفاده می‌کنند و پنج NuGet Package و SQL Script را به‌عنوان Artifact نگه می‌دارند. اعتبارنامه SQL در CI صرفاً برای Container موقت تست است و برای محیط واقعی قابل استفاده نیست.
@@ -103,7 +103,7 @@ dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infr
 ## بازبینی نهایی و Hardening
 
 - ثبت Sent، RetryScheduled و DeadLetter فقط با LockToken معتبر و Lease منقضی‌نشده بر اساس ساعت SQL Server امکان‌پذیر است.
-- خطای SQL که EF Core در Exception دیگری پوشانده است نیز در مرز چرخه تشخیص داده می‌شود. شکست Rollback نباید خطای اصلی را پنهان کند (EventId 1701).
+- خطای SQL که در Exception دیگری پوشانده شده است نیز در مرز چرخه تشخیص داده می‌شود. شکست Rollback نباید خطای اصلی را پنهان کند (EventId 1701).
 - RetryPolicy پارامتر نامعتبر را رد کرده و برای تأخیرهای بسیار بزرگ از محاسبه اشباع‌شونده بدون سرریز استفاده می‌کند.
 - در نبود ILogger در DI ساده، Publisher از NullLogger استفاده می‌کند؛ در Host عادی Logger همان Host تزریق می‌شود.
 - Telegram HTTP redirect خودکار ندارد تا درخواست به مقصد ثانویه منتقل نشود.
@@ -117,3 +117,5 @@ dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infr
 - اگر Provider نتیجه موفق همراه شناسه بیش از ۲۵۶ کاراکتر برگرداند، Sent بدون شناسه ثبت می‌شود تا پیام موفق بی‌دلیل تکرار نشود. کد خطای بیش از ۱۲۸ کاراکتر با PROVIDER_ERROR_CODE_INVALID جایگزین می‌شود و نوع و RetryAfter حفظ می‌شوند.
 - EventIdهای 1504 تا 1506 برای این موارد اضافه شده‌اند؛ مقادیر نامعتبر و متن خام Exception وارد Log نمی‌شوند.
 - Enqueue.Timeout مهلت کل عملیات I/O شامل اتصال، درج و خواندن رکورد تکراری است. انقضای مهلت داخلی Failed می‌دهد، ولی لغو توسط فراخواننده OperationCanceledException ایجاد می‌کند. در وضعیت مبهم ثبت، تکرار با همان IdempotencyKey انجام شود.
+
+در ساختار جدید EF Core و ابزار dotnet-ef کاملاً حذف شده‌اند. Artifact Migration از فایل نسخه‌بندی‌شده تست‌شده کپی می‌شود. قرارداد Fluent مصرف‌کننده و نسخه منطقی Schema=1 ثابت مانده است. سازنده سطح پایین SqlServerNotificationOutboxStore اکنون Connection String می‌گیرد؛ APIهای ORM سابق حذف شده‌اند. جزئیات استقرار: [Database migration guide](../database/README.md).

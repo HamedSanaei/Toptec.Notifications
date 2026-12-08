@@ -70,7 +70,7 @@ flowchart TB
 - هر پنج پروژه از net8.0 و net10.0 پشتیبانی می‌کنند.
 - نام Schema در نسخه اول ثابت و غیرقابل تنظیم است: notifications.
 - Outbox در دیتابیس همان پروژه مصرف‌کننده قرار می‌گیرد.
-- ClientSdk برای ثبت Outbox از ADO.NET استفاده می‌کند و به EF Core وابسته نیست.
+- ClientSdk و Infrastructure از ADO.NET استفاده می‌کنند؛ Migration مستقل در database/migrations نگهداری می‌شود.
 - Migrationها فقط در Infrastructure تعریف و نگهداری می‌شوند؛ Migration Script در Pipeline تولید و توسط Deployment مصرف‌کننده اجرا می‌شود.
 - Hosting یک Class Library است و BackgroundService را داخل Host موجود Insurance AI اجرا می‌کند.
 - Self-Healing، Supervisor، Worker مستقل، CLI و Docker مستقل در نسخه اول وجود ندارند.

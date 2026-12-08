@@ -31,6 +31,8 @@ for suffix, dependencies in expected.items():
             print(f"{prefix}{suffix} ({tfm}): {len(members)} documented members")
         nuspec = ET.fromstring(archive.read(f"{prefix}{suffix}.nuspec"))
         assert nuspec.findtext(".//{*}version") == "0.1.0", path
+        assert not any(d.attrib["id"].lower().startswith("microsoft.entityframeworkcore")
+                       for d in nuspec.findall(".//{*}dependency")), (path, "EF Core dependency")
         groups = nuspec.findall(".//{*}group")
         assert len(groups) == 2 or not dependencies, path
         for group in groups:

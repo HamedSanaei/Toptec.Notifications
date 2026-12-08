@@ -1,4 +1,5 @@
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using System.Data;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Toptec.Notifications.Application.Abstractions;
@@ -91,8 +92,7 @@ public sealed class HostingIntegrationTests
         {
             while (true)
             {
-                await using var context = database.CreateDbContext();
-                var row = await context.OutboxMessages.AsNoTracking().SingleAsync(timeout.Token);
+                var row = Assert.Single(await database.ReadRowsAsync(timeout.Token));
                 if (row.Status == NotificationOutboxStatus.Sent)
                 {
                     Assert.Equal("fake-id", row.ProviderMessageId);
@@ -190,8 +190,7 @@ public sealed class HostingIntegrationTests
         {
             while (true)
             {
-                await using var context = database.CreateDbContext();
-                var rows = await context.OutboxMessages.AsNoTracking().ToListAsync(timeout.Token);
+                var rows = await database.ReadRowsAsync(timeout.Token);
                 if (rows.Any(r => r.Status == NotificationOutboxStatus.RetryScheduled)
                     && rows.Any(r => r.Status == NotificationOutboxStatus.DeadLetter))
                 {
@@ -242,8 +241,7 @@ public sealed class HostingIntegrationTests
         {
             await hosted.StopAsync(timeout.Token);
         }
-        await using var context = database.CreateDbContext();
-        var row = await context.OutboxMessages.AsNoTracking().SingleAsync(timeout.Token);
+        var row = Assert.Single(await database.ReadRowsAsync(timeout.Token));
         Assert.Equal(NotificationOutboxStatus.Sent, row.Status);
         Assert.Equal("ack-at-shutdown", row.ProviderMessageId);
     }
@@ -424,8 +422,7 @@ public sealed class HostingIntegrationTests
         {
             while (true)
             {
-                await using var context = database.CreateDbContext();
-                var rows = await context.OutboxMessages.AsNoTracking().ToListAsync(timeout.Token);
+                var rows = await database.ReadRowsAsync(timeout.Token);
                 var ownRow = Assert.Single(rows, r => r.SourceSystem == "Test");
                 if (ownRow.Status == NotificationOutboxStatus.Sent)
                 {
@@ -481,8 +478,7 @@ public sealed class HostingIntegrationTests
         {
             while (true)
             {
-                await using var context = database.CreateDbContext();
-                var rows = await context.OutboxMessages.AsNoTracking().ToDictionaryAsync(r => r.IdempotencyKey, timeout.Token);
+                var rows = (await database.ReadRowsAsync(timeout.Token)).ToDictionary(r => r.IdempotencyKey);
                 if (rows.Values.All(r => r.Status is NotificationOutboxStatus.Sent or NotificationOutboxStatus.DeadLetter))
                 {
                     Assert.Equal(NotificationOutboxStatus.DeadLetter, rows["throws"].Status);

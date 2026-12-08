@@ -1,6 +1,6 @@
 using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
-using Toptec.Notifications.Infrastructure.Persistence;
+using System.Data;
+using Toptec.Notifications.Application.Enums;
 
 namespace Toptec.Notifications.IntegrationTests;
 
@@ -85,35 +85,74 @@ internal sealed class SqlServerDatabase : IAsyncDisposable
     }
 
     /// <summary>
-    /// Builds a context targeting the fixture's database and migration history.
+    /// Applies every versioned SQL migration in filename order to the isolated test database.
     /// </summary>
-    /// <returns>A new context owned by the test caller.</returns>
-    public NotificationsDbContext CreateDbContext()
+    /// <param name="cancellationToken">Token used to cancel script reads and SQL execution.</param>
+    /// <returns>A task completing when all scripts have been applied.</returns>
+    public async Task MigrateAsync(CancellationToken cancellationToken = default)
     {
-        var options = new DbContextOptionsBuilder<NotificationsDbContext>()
-            .UseSqlServer(
-                ConnectionString,
-                sqlServer => sqlServer.MigrationsHistoryTable(
-                    NotificationsDbContext.MigrationsHistoryTableName,
-                    NotificationsDbContext.SchemaName))
-            .Options;
-
-        return new NotificationsDbContext(options);
+        foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "migrations"), "V*.sql").Order(StringComparer.Ordinal))
+        {
+            await SqlScriptRunner.ExecuteAsync(ConnectionString, await File.ReadAllTextAsync(path, cancellationToken), cancellationToken);
+        }
     }
 
     /// <summary>
-    /// Applies migrations to this isolated test database.
+    /// Reads the persisted test rows using independent ADO.NET queries, without using the production store.
     /// </summary>
-    /// <remarks>
-    /// For tests only; production migrations are applied externally.
-    /// </remarks>
-    /// <param name="cancellationToken">Token used to cancel the asynchronous operation.</param>
-    /// <returns>A task that completes when the operation finishes.</returns>
-    public async Task MigrateAsync(CancellationToken cancellationToken = default)
+    /// <param name="cancellationToken">Token for database I/O.</param>
+    /// <returns>The persisted rows with metadata needed by lifecycle assertions.</returns>
+    public async Task<List<OutboxRow>> ReadRowsAsync(CancellationToken cancellationToken = default)
     {
-        await using var context = CreateDbContext();
-        await context.Database.MigrateAsync(cancellationToken);
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT [Id], [SourceSystem], [IdempotencyKey], [Status], [AttemptCount],
+                   [LockToken], [LockedUntil], [NextAttemptAt], [LastErrorCode], [ProviderMessageId],
+                   [SentAt], [UpdatedAt]
+            FROM [notifications].[OutboxMessages];
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<OutboxRow>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new OutboxRow(reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
+                (NotificationOutboxStatus)reader.GetByte(3), reader.GetInt32(4),
+                reader.IsDBNull(5) ? null : reader.GetGuid(5),
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
+                reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10),
+                reader.GetFieldValue<DateTimeOffset>(11)));
+        }
+        return rows;
     }
+
+    /// <summary>
+    /// Executes a trusted test-only SQL mutation using explicitly typed parameters.
+    /// </summary>
+    /// <param name="sql">Fixed SQL statement authored by the test.</param>
+    /// <param name="parameters">SQL parameters supplied by the test; never concatenate external data.</param>
+    /// <returns>A task that completes after the mutation.</returns>
+    public async Task ExecuteAsync(string sql, params SqlParameter[] parameters)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddRange(parameters);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Minimal independent read model used to assert the persisted state of an outbox row.
+    /// </summary>
+    public sealed record OutboxRow(Guid Id, string SourceSystem, string IdempotencyKey,
+        NotificationOutboxStatus Status, int AttemptCount, Guid? LockToken,
+        DateTimeOffset? LockedUntil, DateTimeOffset? NextAttemptAt, string? LastErrorCode,
+        string? ProviderMessageId, DateTimeOffset? SentAt, DateTimeOffset UpdatedAt);
 
     /// <summary>
     /// Drops the generated test database, terminating connections if needed.

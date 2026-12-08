@@ -127,3 +127,7 @@ Hosting یک Class Library است، نه Worker Executable.
 - نسخه دقیق SQL Migration و روش تولید Canonical Artifact.
 
 هر تغییر در تصمیمات قطعی این دفتر باید ابتدا با ثبت یک ADR جدید یا اصلاح صریح ADR موجود انجام شود.
+
+## تصمیم معماری تکمیلی: ADO.NET و SQL Migration مستقل
+
+Persistence در ClientSdk و Infrastructure فقط با Microsoft.Data.SqlClient انجام می‌شود. تمام وابستگی‌ها، Entity Mappingها، DbContext و ابزار Migration مربوط به EF Core حذف شده‌اند. اسکریپت V001 در database/migrations منبع قطعی Schema است و CI همان فایل تست‌شده را منتشر می‌کند. نسخه منطقی Schema=1 بدون تغییر باقی می‌ماند؛ دیتابیس‌های قبلی بدون حذف داده یا تاریخچه پذیرفته می‌شوند. Runtime فقط Schema Probe انجام می‌دهد. قرارداد Fluent و Publisher ثابت هستند؛ APIهای سطح پایین ORM حذف شده‌اند.

@@ -42,7 +42,7 @@
 ### محدوده کار
 - پیاده‌سازی ClientSdk با ADO.NET و Microsoft.Data.SqlClient.
 - طراحی و پیاده‌سازی Schema ثابت notifications و جداول OutboxMessages، SchemaVersions و EF Migration History.
-- پیاده‌سازی EF Core Persistence و Migrationها فقط در Infrastructure؛ نسخه EF Core متناسب با Target Framework باشد.
+- Persistence کامل ADO.NET در Infrastructure و SQL Migration مستقل در database/migrations (جایگزین طرح اولیه EF Core).
 - پیاده‌سازی Idempotency با Unique Index و تشخیص تعارض PayloadHash.
 - پیاده‌سازی Atomic Claim، Lease، LockToken و بازیابی پیام‌های Claim‌شده با Lease منقضی‌شده.
 - پیاده‌سازی وضعیت‌های Pending، Processing، RetryScheduled، Sent و DeadLetter.

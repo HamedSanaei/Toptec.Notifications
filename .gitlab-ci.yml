@@ -44,10 +44,9 @@ package:
     - python3 scripts/verify-packages.py artifacts/packages
     - dotnet restore samples/Consumer/Consumer.csproj --packages artifacts/consumer-cache
     - dotnet build samples/Consumer/Consumer.csproj --configuration Release --no-restore
-    - dotnet tool restore
-    - curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/install-dotnet.sh
-    - bash /tmp/install-dotnet.sh --runtime dotnet --channel 8.0 --install-dir /usr/share/dotnet
-    - dotnet ef migrations script --idempotent --project src/Toptec.Notifications.Infrastructure --framework net8.0 --configuration Release --no-build --output artifacts/packages/notifications-migration-0.1.0.sql
+    - python3 scripts/verify-no-ef.py
+    - mkdir -p artifacts/packages/migrations
+    - cp database/migrations/V*.sql artifacts/packages/migrations/
   artifacts:
     paths:
       - artifacts/packages/

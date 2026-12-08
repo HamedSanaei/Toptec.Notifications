@@ -1,15 +1,13 @@
 using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Toptec.Notifications.Application.Abstractions;
-using Toptec.Notifications.Infrastructure.Persistence;
 using Toptec.Notifications.Infrastructure.Persistence.Repositories;
 
 namespace Toptec.Notifications.Infrastructure.DependencyInjection;
 
 /// <summary>
-/// Registers the EF Core SQL Server persistence boundary without performing runtime I/O.
+/// Registers the ADO.NET SQL Server persistence boundary without performing runtime I/O.
 /// </summary>
 /// <remarks>
 /// The unfiltered overload is intended for low-level tooling. Hosted consumers should use the source-scoped overload.
@@ -17,7 +15,7 @@ namespace Toptec.Notifications.Infrastructure.DependencyInjection;
 public static class PersistenceServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers an unfiltered scoped SQL Server context and outbox store.
+    /// Registers an unfiltered scoped SQL Server outbox store.
     /// </summary>
     /// <remarks>
     /// This overload grants cross-source access and is intended for trusted low-level tooling. Hosted consumers should use the overload that takes a source identity. Registration does not connect or migrate.
@@ -38,10 +36,10 @@ public static class PersistenceServiceCollectionExtensions
         => AddNotificationsPersistence(services, connectionString, null);
 
     /// <summary>
-    /// Registers a scoped database context and outbox store using a non-enlisted SQL connection.
+    /// Registers a scoped outbox store using a non-enlisted SQL connection.
     /// </summary>
     /// <remarks>
-    /// Configures the dedicated migration history table. A null source filter enables cross-source access and should only be used by trusted tools; hosted consumers pass their configured source. No migration or database connection occurs at registration.
+    /// Every operation opens its own pooled connection. A null source filter enables cross-source access and should only be used by trusted tools; hosted consumers pass their configured source. No migration or database connection occurs at registration.
     /// </remarks>
     /// <param name="services">Service collection to configure during host registration.</param>
     /// <param name="connectionString">SQL Server connection string; do not expose credentials.</param>
@@ -67,15 +65,8 @@ public static class PersistenceServiceCollectionExtensions
             Enlist = false
         };
 
-        services.AddDbContext<NotificationsDbContext>(options =>
-            options.UseSqlServer(
-                connectionStringBuilder.ConnectionString,
-                sqlServer => sqlServer.MigrationsHistoryTable(
-                    NotificationsDbContext.MigrationsHistoryTableName,
-                    NotificationsDbContext.SchemaName)));
-
         services.AddScoped<INotificationOutboxStore>(provider => new SqlServerNotificationOutboxStore(
-            provider.GetRequiredService<NotificationsDbContext>(),
+            connectionStringBuilder.ConnectionString,
             provider.GetService<ILogger<SqlServerNotificationOutboxStore>>(),
             sourceSystem));
 

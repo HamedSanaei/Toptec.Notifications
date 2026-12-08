@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Transactions;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using System.Data;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toptec.Notifications.Application.Enums;
 using Toptec.Notifications.Application.Models;
@@ -31,7 +32,7 @@ public sealed class OutboxPersistenceIntegrationTests
         await using var database = await SqlServerDatabase.CreateAsync();
         var scriptPath = Path.Combine(
             AppContext.BaseDirectory,
-            "notifications-migration-0.1.0.sql");
+            "migrations", "V001__InitialOutbox.sql");
         var script = await File.ReadAllTextAsync(scriptPath);
 
         await SqlScriptRunner.ExecuteAsync(database.ConnectionString, script);
@@ -91,8 +92,7 @@ public sealed class OutboxPersistenceIntegrationTests
         Assert.Equal(NotificationPublishStatus.IdempotencyConflict, conflict.Status);
         Assert.Equal(queued.NotificationId, conflict.NotificationId);
 
-        await using var context = database.CreateDbContext();
-        Assert.Equal(1, await context.OutboxMessages.CountAsync());
+        Assert.Single(await database.ReadRowsAsync());
     }
 
     /// <summary>
@@ -117,8 +117,7 @@ public sealed class OutboxPersistenceIntegrationTests
             results.Count(result => result.Status == NotificationPublishStatus.AlreadyExists));
         Assert.Single(results.Select(result => result.NotificationId).Distinct());
 
-        await using var context = database.CreateDbContext();
-        Assert.Equal(1, await context.OutboxMessages.CountAsync());
+        Assert.Single(await database.ReadRowsAsync());
     }
 
     /// <summary>
@@ -140,11 +139,9 @@ public sealed class OutboxPersistenceIntegrationTests
             Assert.Equal(NotificationPublishStatus.Queued, result.Status);
         }
 
-        await using var firstContext = database.CreateDbContext();
-        await using var secondContext = database.CreateDbContext();
 
-        var firstStore = new SqlServerNotificationOutboxStore(firstContext);
-        var secondStore = new SqlServerNotificationOutboxStore(secondContext);
+        var firstStore = new SqlServerNotificationOutboxStore(database.ConnectionString);
+        var secondStore = new SqlServerNotificationOutboxStore(database.ConnectionString);
 
         var batches = await Task.WhenAll(
             firstStore.ClaimAsync(10, TimeSpan.FromMinutes(2)),
@@ -178,11 +175,8 @@ public sealed class OutboxPersistenceIntegrationTests
         var initialLease = Assert.Single(
             await firstStore.ClaimAsync(1, TimeSpan.FromMinutes(2)));
 
-        await secondContext.OutboxMessages
-            .Where(message => message.Id == initialLease.Envelope.Id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(
-                message => message.LockedUntil,
-                (DateTimeOffset?)DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await database.ExecuteAsync("UPDATE [notifications].[OutboxMessages] SET [LockedUntil] = DATEADD(MINUTE, -1, SYSUTCDATETIME()) WHERE [Id] = @Id",
+            new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = initialLease.Envelope.Id });
 
         var reclaimedLease = Assert.Single(
             await secondStore.ClaimAsync(1, TimeSpan.FromMinutes(2)));
@@ -229,34 +223,25 @@ public sealed class OutboxPersistenceIntegrationTests
         var unsupportedPayloadHash = Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(unsupportedPayload)));
 
-        await using var context = database.CreateDbContext();
 
-        await context.OutboxMessages
-            .Where(message => message.Id == hashMismatch.NotificationId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(
-                message => message.Payload,
-                tamperedPayload));
+        await database.ExecuteAsync("UPDATE [notifications].[OutboxMessages] SET [Payload] = @Payload WHERE [Id] = @Id",
+            new SqlParameter("@Payload", SqlDbType.NVarChar, -1) { Value = tamperedPayload },
+            new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = hashMismatch.NotificationId!.Value });
 
-        await context.OutboxMessages
-            .Where(message => message.Id == unsupportedVersion.NotificationId)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(message => message.Payload, unsupportedPayload)
-                .SetProperty(message => message.PayloadVersion, 2)
-                .SetProperty(message => message.PayloadHash, unsupportedPayloadHash));
+        await database.ExecuteAsync("UPDATE [notifications].[OutboxMessages] SET [Payload] = @Payload, [PayloadVersion] = 2, [PayloadHash] = @Hash WHERE [Id] = @Id",
+            new SqlParameter("@Payload", SqlDbType.NVarChar, -1) { Value = unsupportedPayload },
+            new SqlParameter("@Hash", SqlDbType.Char, 64) { Value = unsupportedPayloadHash },
+            new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = unsupportedVersion.NotificationId!.Value });
 
-        var store = new SqlServerNotificationOutboxStore(context);
+        var store = new SqlServerNotificationOutboxStore(database.ConnectionString);
         var claimed = await store.ClaimAsync(10, TimeSpan.FromMinutes(2));
 
         var validClaim = Assert.Single(claimed);
         Assert.Equal(valid.NotificationId, validClaim.Envelope.Id);
         Assert.Equal("Valid payload.", Assert.IsType<TextContent>(validClaim.Envelope.Content).Text);
 
-        var corruptedRow = await context.OutboxMessages
-            .AsNoTracking()
-            .SingleAsync(message => message.Id == hashMismatch.NotificationId);
-        var unsupportedRow = await context.OutboxMessages
-            .AsNoTracking()
-            .SingleAsync(message => message.Id == unsupportedVersion.NotificationId);
+        var corruptedRow = (await database.ReadRowsAsync()).Single(message => message.Id == hashMismatch.NotificationId);
+        var unsupportedRow = (await database.ReadRowsAsync()).Single(message => message.Id == unsupportedVersion.NotificationId);
 
         Assert.Equal(NotificationOutboxStatus.DeadLetter, corruptedRow.Status);
         Assert.Equal("PAYLOAD_HASH_MISMATCH", corruptedRow.LastErrorCode);
@@ -283,8 +268,7 @@ public sealed class OutboxPersistenceIntegrationTests
             CreateMessage("retry-flow", "Retry me."));
         Assert.Equal(NotificationPublishStatus.Queued, publishResult.Status);
 
-        await using var context = database.CreateDbContext();
-        var store = new SqlServerNotificationOutboxStore(context);
+        var store = new SqlServerNotificationOutboxStore(database.ConnectionString);
         var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
 
         var transientError = new NotificationErrorClassification(
@@ -299,11 +283,8 @@ public sealed class OutboxPersistenceIntegrationTests
 
         Assert.Empty(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
 
-        await context.OutboxMessages
-            .Where(message => message.Id == claim.Envelope.Id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(
-                message => message.NextAttemptAt,
-                (DateTimeOffset?)DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await database.ExecuteAsync("UPDATE [notifications].[OutboxMessages] SET [NextAttemptAt] = DATEADD(MINUTE, -1, SYSUTCDATETIME()) WHERE [Id] = @Id",
+            new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = claim.Envelope.Id });
 
         var retryClaim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
 
@@ -321,9 +302,7 @@ public sealed class OutboxPersistenceIntegrationTests
             retryClaim.LockToken,
             permanentError));
 
-        var persisted = await context.OutboxMessages
-            .AsNoTracking()
-            .SingleAsync(message => message.Id == claim.Envelope.Id);
+        var persisted = (await database.ReadRowsAsync()).Single(message => message.Id == claim.Envelope.Id);
 
         Assert.Equal(NotificationOutboxStatus.DeadLetter, persisted.Status);
         Assert.Equal("INVALID_RECIPIENT", persisted.LastErrorCode);
@@ -343,12 +322,10 @@ public sealed class OutboxPersistenceIntegrationTests
         await database.MigrateAsync();
         var publisher = CreatePublisher(database.ConnectionString);
         await publisher.PublishAsync(CreateMessage("lease-fence", "Lease fence."));
-        await using var context = database.CreateDbContext();
-        var store = new SqlServerNotificationOutboxStore(context);
+        var store = new SqlServerNotificationOutboxStore(database.ConnectionString);
         var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
-        await context.OutboxMessages.Where(x => x.Id == claim.Envelope.Id)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LockedUntil,
-                (DateTimeOffset?)DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await database.ExecuteAsync("UPDATE [notifications].[OutboxMessages] SET [LockedUntil] = DATEADD(MINUTE, -1, SYSUTCDATETIME()) WHERE [Id] = @Id",
+            new SqlParameter("@Id", SqlDbType.UniqueIdentifier) { Value = claim.Envelope.Id });
         var error = new NotificationErrorClassification("TEMP", NotificationErrorKind.Transient);
         Assert.False(await store.MarkSentAsync(claim.Envelope.Id, claim.LockToken));
         Assert.False(await store.ScheduleRetryAsync(claim.Envelope.Id, claim.LockToken, error, DateTimeOffset.UtcNow.AddMinutes(1)));
@@ -373,8 +350,7 @@ public sealed class OutboxPersistenceIntegrationTests
             CreateMessage("long-error-code", "Validate error code storage."));
         Assert.Equal(NotificationPublishStatus.Queued, publishResult.Status);
 
-        await using var context = database.CreateDbContext();
-        var store = new SqlServerNotificationOutboxStore(context);
+        var store = new SqlServerNotificationOutboxStore(database.ConnectionString);
         var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
 
         var transientError = new NotificationErrorClassification(
@@ -397,13 +373,116 @@ public sealed class OutboxPersistenceIntegrationTests
                 claim.LockToken,
                 permanentError));
 
-        var persisted = await context.OutboxMessages
-            .AsNoTracking()
-            .SingleAsync(message => message.Id == claim.Envelope.Id);
+        var persisted = (await database.ReadRowsAsync()).Single(message => message.Id == claim.Envelope.Id);
 
         Assert.Equal(NotificationOutboxStatus.Processing, persisted.Status);
         Assert.Equal(claim.LockToken, persisted.LockToken);
         Assert.Null(persisted.NextAttemptAt);
+    }
+
+    /// <summary>
+    /// Proves that the previous EF-generated schema is accepted without changing any queued data or legacy history.
+    /// </summary>
+    [SqlServerFact]
+    public async Task Legacy_version_one_database_is_adopted_without_data_loss()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var legacy = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyV001.sql"));
+        await SqlScriptRunner.ExecuteAsync(database.ConnectionString, legacy);
+        var publisher = CreatePublisher(database.ConnectionString);
+        var message = CreateMessage("legacy-message", "Existing message");
+        var queued = await publisher.PublishAsync(message);
+        Assert.Equal(NotificationPublishStatus.Queued, queued.Status);
+        var before = Assert.Single(await database.ReadRowsAsync());
+
+        await database.MigrateAsync();
+        await database.MigrateAsync();
+
+        Assert.Equal(before, Assert.Single(await database.ReadRowsAsync()));
+        var duplicate = await publisher.PublishAsync(message);
+        Assert.Equal(NotificationPublishStatus.AlreadyExists, duplicate.Status);
+        Assert.Equal(queued.NotificationId, duplicate.NotificationId);
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM [notifications].[__EFMigrationsHistory] WHERE [MigrationId] = N'20261208102154_InitialOutbox'";
+        Assert.Equal(1, (int?)await command.ExecuteScalarAsync());
+        var probe = new Toptec.Notifications.Infrastructure.Persistence.NotificationSchemaProbe(database.ConnectionString);
+        Assert.Equal(1, await probe.ReadVersionAsync(connection, CancellationToken.None));
+        var store = new SqlServerNotificationOutboxStore(database.ConnectionString);
+        var claim = Assert.Single(await store.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+        Assert.Equal(queued.NotificationId, claim.Envelope.Id);
+        Assert.True(await store.MarkSentAsync(claim.Envelope.Id, claim.LockToken, "legacy-delivery"));
+        Assert.Equal(NotificationOutboxStatus.Sent, Assert.Single(await database.ReadRowsAsync()).Status);
+    }
+
+    /// <summary>
+    /// Proves concurrent migration execution is serialized, creates no legacy history, and remains repeatable.
+    /// </summary>
+    [SqlServerFact]
+    public async Task Concurrent_migrations_create_one_schema_without_legacy_history()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await Task.WhenAll(database.MigrateAsync(), database.MigrateAsync());
+        await database.MigrateAsync();
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT OBJECT_ID(N'notifications.__EFMigrationsHistory', N'U')";
+        Assert.Equal(DBNull.Value, await command.ExecuteScalarAsync());
+        var probe = new Toptec.Notifications.Infrastructure.Persistence.NotificationSchemaProbe(database.ConnectionString);
+        Assert.Equal(1, await probe.ReadVersionAsync(connection, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Ensures a partial schema or incompatible version fails closed instead of silently recreating or downgrading data.
+    /// </summary>
+    [SqlServerFact]
+    public async Task Migration_rejects_partial_and_incompatible_schema()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.ExecuteAsync("EXEC(N'CREATE SCHEMA [notifications]'); CREATE TABLE [notifications].[OutboxMessages] ([Id] uniqueidentifier NOT NULL);");
+        var partial = await Assert.ThrowsAsync<SqlException>(() => database.MigrateAsync());
+        Assert.Equal(51013, partial.Number);
+        await database.ExecuteAsync("DROP TABLE [notifications].[OutboxMessages]");
+        await database.MigrateAsync();
+        await database.ExecuteAsync("UPDATE [notifications].[SchemaVersions] SET [Version] = 2 WHERE [Component] = N'Toptec.Notifications'");
+        var incompatible = await Assert.ThrowsAsync<SqlException>(() => database.MigrateAsync());
+        Assert.Equal(51014, incompatible.Number);
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        var probe = new Toptec.Notifications.Infrastructure.Persistence.NotificationSchemaProbe(database.ConnectionString);
+        Assert.Equal(2, await probe.ReadVersionAsync(connection, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Ensures direct SQL transitions enforce source ownership and commit independently of ambient transactions.
+    /// </summary>
+    [SqlServerFact]
+    public async Task Scoped_store_fences_foreign_source_and_ignores_ambient_transactions()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await database.MigrateAsync();
+        var publisher = CreatePublisher(database.ConnectionString);
+        Assert.Equal(NotificationPublishStatus.Queued,
+            (await publisher.PublishAsync(CreateMessage("scoped", "Scoped message"))).Status);
+        var owner = new SqlServerNotificationOutboxStore(database.ConnectionString, null, "PersistenceIntegrationTests");
+        var other = new SqlServerNotificationOutboxStore(database.ConnectionString, null, "Other");
+        using (new TransactionScope(TransactionScopeOption.Required, TransactionScopeAsyncFlowOption.Enabled))
+        {
+            Assert.Empty(await other.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+            var claim = Assert.Single(await owner.ClaimAsync(1, TimeSpan.FromMinutes(2)));
+            var error = new NotificationErrorClassification("TEMP", NotificationErrorKind.Transient);
+            Assert.False(await other.MarkSentAsync(claim.Envelope.Id, claim.LockToken));
+            Assert.False(await other.ScheduleRetryAsync(claim.Envelope.Id, claim.LockToken, error, DateTimeOffset.UtcNow));
+            Assert.False(await other.MoveToDeadLetterAsync(claim.Envelope.Id, claim.LockToken, error));
+            Assert.True(await owner.MarkSentAsync(claim.Envelope.Id, claim.LockToken, "scoped-id"));
+        }
+        var row = Assert.Single(await database.ReadRowsAsync());
+        Assert.Equal(NotificationOutboxStatus.Sent, row.Status);
+        Assert.Equal("scoped-id", row.ProviderMessageId);
+        Assert.NotNull(row.SentAt);
+        Assert.Equal(row.SentAt, row.UpdatedAt);
     }
 
     /// <summary>

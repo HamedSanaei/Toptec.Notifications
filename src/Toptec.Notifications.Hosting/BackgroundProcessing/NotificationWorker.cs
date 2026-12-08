@@ -80,9 +80,9 @@ internal sealed class NotificationWorker(
                         _log.LogInformation(new EventId(1101, "DatabaseConnectivityCheckSucceeded"), "Notifications database connected in {DurationMs} ms.", stopwatch.ElapsedMilliseconds);
                         _log.LogInformation(new EventId(1200, "SchemaValidationStarted"), "Checking notifications schema.");
                         var version = await probe.ReadVersionAsync(connection, stoppingToken);
-                        if (version != NotificationsDbContext.CurrentSchemaVersion)
+                        if (version != NotificationSchema.CurrentVersion)
                         {
-                            _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema version {ActualVersion} does not match {ExpectedVersion}.", version, NotificationsDbContext.CurrentSchemaVersion);
+                            _log.LogCritical(new EventId(1202, "SchemaValidationFailed"), "Notifications schema version {ActualVersion} does not match {ExpectedVersion}.", version, NotificationSchema.CurrentVersion);
                             return;
                         }
 
@@ -95,7 +95,7 @@ internal sealed class NotificationWorker(
                 }
                 catch (Exception ex) when (FindSqlException(ex) is { })
                 {
-                    // EF Core's execution strategy may wrap a transient SqlException.
+                    // A persistence adapter may wrap a transient SqlException.
                     var sql = FindSqlException(ex)!;
                     if (sql.Number is 207 or 208)
                     {

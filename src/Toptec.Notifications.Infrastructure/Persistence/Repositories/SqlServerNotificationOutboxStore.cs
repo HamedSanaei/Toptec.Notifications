@@ -2,7 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toptec.Notifications.Application.Abstractions;
@@ -19,7 +19,7 @@ namespace Toptec.Notifications.Infrastructure.Persistence.Repositories;
 /// Implements atomic SQL Server outbox claims and source-scoped fenced transitions.
 /// </summary>
 /// <remarks>
-/// Claims use a short transaction with an exclusive application lock and row-lock hints, SQL UTC time and new tokens. Invalid payloads are dead-lettered inside the transaction. External delivery occurs after commit. Instances use a non-thread-safe DbContext.
+/// Claims use a short transaction with an exclusive application lock and row-lock hints, SQL UTC time and new tokens. Invalid payloads are dead-lettered inside the transaction. External delivery occurs after commit. Each operation owns a separate pooled, non-enlisted SQL connection; no ORM or shared connection is required.
 /// </remarks>
 public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
 {
@@ -87,46 +87,51 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             INSERTED.[PayloadHash];
         """;
 
-    private readonly NotificationsDbContext _dbContext;
+    private readonly string _connectionString;
     private readonly string? _sourceSystem;
     private readonly ILogger<SqlServerNotificationOutboxStore> _logger;
 
     /// <summary>
-    /// Creates an unfiltered store over a scoped context.
+    /// Creates an unfiltered store using a SQL Server connection string.
     /// </summary>
     /// <remarks>
     /// This overload can claim and update messages for every source. Use it only in trusted administration tools or isolated tests. Hosted workers should use the source-scoped overload.
     /// </remarks>
-    /// <param name="dbContext">Scoped EF Core context; never share across concurrent operations.</param>
+    /// <param name="connectionString">SQL Server connection string; credentials must be kept private.</param>
     /// <param name="logger">Optional structured logger.</param>
-    /// <exception cref="ArgumentNullException">The context is null.</exception>
-    /// <exception cref="ArgumentException">A supplied source name is blank.</exception>
+    /// <exception cref="ArgumentNullException">The connection string is null.</exception>
+    /// <exception cref="ArgumentException">The connection string or supplied source name is invalid.</exception>
     public SqlServerNotificationOutboxStore(
-        NotificationsDbContext dbContext,
+        string connectionString,
         ILogger<SqlServerNotificationOutboxStore>? logger = null)
-        : this(dbContext, logger, null)
+        : this(connectionString, logger, null)
     {
     }
 
     /// <summary>
-    /// Creates a store over a scoped context and optional source filter.
+    /// Creates a store using a SQL Server connection string and optional source filter.
     /// </summary>
     /// <remarks>
     /// The two-argument overload has no source filter and is for trusted tools or tests. Supply the consumer's exact SourceSystem for hosted processing.
     /// </remarks>
-    /// <param name="dbContext">Scoped EF Core context; never share across concurrent operations.</param>
+    /// <param name="connectionString">SQL Server connection string; credentials must be kept private.</param>
     /// <param name="logger">Optional structured logger.</param>
     /// <param name="sourceSystem">Exact source identity to restrict claims and updates, or null for unfiltered access.</param>
-    /// <exception cref="ArgumentNullException">The context is null.</exception>
-    /// <exception cref="ArgumentException">A supplied source name is blank.</exception>
+    /// <exception cref="ArgumentNullException">The connection string is null.</exception>
+    /// <exception cref="ArgumentException">The connection string or supplied source name is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The source name exceeds 128 characters.</exception>
     public SqlServerNotificationOutboxStore(
-        NotificationsDbContext dbContext,
+        string connectionString,
         ILogger<SqlServerNotificationOutboxStore>? logger,
         string? sourceSystem)
     {
-        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         _sourceSystem = sourceSystem is null ? null : new SourceSystem(sourceSystem).Value;
-        _dbContext = dbContext;
+        if (_sourceSystem?.Length > 128)
+        {
+            throw new ArgumentOutOfRangeException(nameof(sourceSystem), "SourceSystem cannot exceed 128 characters.");
+        }
+        _connectionString = new SqlConnectionStringBuilder(connectionString) { Enlist = false }.ConnectionString;
         _logger = logger ?? NullLogger<SqlServerNotificationOutboxStore>.Instance;
     }
 
@@ -169,26 +174,21 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         }
 
         var leaseSeconds = Math.Max(1, (int)Math.Ceiling(leaseDuration.TotalSeconds));
-        var connection = _dbContext.Database.GetDbConnection();
-        var closeConnection = connection.State != ConnectionState.Open;
-
-        if (closeConnection)
-        {
-            await connection.OpenAsync(cancellationToken);
-        }
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
 
         DbTransaction? transaction = null;
 
         try
         {
-            transaction = await connection.BeginTransactionAsync(cancellationToken);
+            transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
-            await using var command = connection.CreateCommand();
+            await using DbCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = ClaimSql;
             command.CommandTimeout = 30;
 
-            AddParameter(command, "@SourceSystem", DbType.String, (object?)_sourceSystem ?? DBNull.Value);
+            AddParameter(command, "@SourceSystem", DbType.String, (object?)_sourceSystem ?? DBNull.Value, 128);
             AddParameter(command, "@BatchSize", DbType.Int32, batchSize);
             AddParameter(command, "@LeaseSeconds", DbType.Int32, leaseSeconds);
             AddParameter(command, "@Pending", DbType.Byte, (byte)NotificationOutboxStatus.Pending);
@@ -330,10 +330,6 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
                 await transaction.DisposeAsync();
             }
 
-            if (closeConnection)
-            {
-                await connection.CloseAsync();
-            }
         }
     }
 
@@ -375,29 +371,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             }
         }
 
-        var now = DateTimeOffset.UtcNow;
-
-        var updated = await _dbContext.OutboxMessages
-            .Where(message =>
-                message.Id == notificationId
-                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
-                && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken
-                && message.LockedUntil > DateTimeOffset.UtcNow)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(message => message.Status, NotificationOutboxStatus.Sent)
-                    .SetProperty(message => message.SentAt, (DateTimeOffset?)now)
-                    .SetProperty(message => message.UpdatedAt, now)
-                    .SetProperty(message => message.NextAttemptAt, (DateTimeOffset?)null)
-                    .SetProperty(message => message.LockedUntil, (DateTimeOffset?)null)
-                    .SetProperty(message => message.LockToken, (Guid?)null)
-                    .SetProperty(message => message.ProviderMessageId, providerMessageId)
-                    .SetProperty(message => message.LastErrorCode, (string?)null)
-                    .SetProperty(message => message.LastError, (string?)null),
-                cancellationToken);
-
-        return updated == 1;
+        return await TransitionAsync(notificationId, lockToken, NotificationOutboxStatus.Sent,
+            null, null, providerMessageId, cancellationToken);
     }
 
     /// <summary>
@@ -443,27 +418,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
             throw new ArgumentOutOfRangeException(nameof(nextAttemptAt));
         }
 
-        var now = DateTimeOffset.UtcNow;
-
-        var updated = await _dbContext.OutboxMessages
-            .Where(message =>
-                message.Id == notificationId
-                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
-                && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken
-                && message.LockedUntil > DateTimeOffset.UtcNow)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(message => message.Status, NotificationOutboxStatus.RetryScheduled)
-                    .SetProperty(message => message.NextAttemptAt, (DateTimeOffset?)nextAttemptAt.ToUniversalTime())
-                    .SetProperty(message => message.UpdatedAt, now)
-                    .SetProperty(message => message.LockedUntil, (DateTimeOffset?)null)
-                    .SetProperty(message => message.LockToken, (Guid?)null)
-                    .SetProperty(message => message.LastErrorCode, error.ErrorCode)
-                    .SetProperty(message => message.LastError, (string?)null),
-                cancellationToken);
-
-        return updated == 1;
+        return await TransitionAsync(notificationId, lockToken, NotificationOutboxStatus.RetryScheduled,
+            nextAttemptAt.ToUniversalTime(), error.ErrorCode, null, cancellationToken);
     }
 
     /// <summary>
@@ -495,27 +451,73 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         ArgumentNullException.ThrowIfNull(error);
         ValidateErrorCodeLength(error);
 
-        var now = DateTimeOffset.UtcNow;
+        return await TransitionAsync(notificationId, lockToken, NotificationOutboxStatus.DeadLetter,
+            null, error.ErrorCode, null, cancellationToken);
+    }
 
-        var updated = await _dbContext.OutboxMessages
-            .Where(message =>
-                message.Id == notificationId
-                && (_sourceSystem == null || EF.Functions.Collate(message.SourceSystem, "Latin1_General_100_BIN2") == _sourceSystem)
-                && message.Status == NotificationOutboxStatus.Processing
-                && message.LockToken == lockToken
-                && message.LockedUntil > DateTimeOffset.UtcNow)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(message => message.Status, NotificationOutboxStatus.DeadLetter)
-                    .SetProperty(message => message.NextAttemptAt, (DateTimeOffset?)null)
-                    .SetProperty(message => message.UpdatedAt, now)
-                    .SetProperty(message => message.LockedUntil, (DateTimeOffset?)null)
-                    .SetProperty(message => message.LockToken, (Guid?)null)
-                    .SetProperty(message => message.LastErrorCode, error.ErrorCode)
-                    .SetProperty(message => message.LastError, (string?)null),
-                cancellationToken);
-
-        return updated == 1;
+    /// <summary>
+    /// Performs a single atomic, source-scoped transition using the SQL Server clock.
+    /// </summary>
+    /// <remarks>
+    /// The WHERE predicate fences expired or replaced claims. OUTPUT INTO captures only
+    /// the target row, independently of SET NOCOUNT or row counts emitted by triggers.
+    /// Each operation owns a non-enlisted connection; no transaction spans provider I/O.
+    /// </remarks>
+    /// <param name="notificationId">Nonempty identifier of the persisted notification.</param>
+    /// <param name="lockToken">Current claim fencing token.</param>
+    /// <param name="status">Target lifecycle state: Sent, RetryScheduled or DeadLetter.</param>
+    /// <param name="nextAttemptAt">UTC retry eligibility time, or null for a terminal state.</param>
+    /// <param name="errorCode">Safe failure code, or null for success.</param>
+    /// <param name="providerMessageId">Optional provider identifier for a successful delivery.</param>
+    /// <param name="cancellationToken">Token used to cancel connection and command I/O.</param>
+    /// <returns>A task yielding true if exactly one currently owned row was updated.</returns>
+    private async Task<bool> TransitionAsync(
+        Guid notificationId,
+        Guid lockToken,
+        NotificationOutboxStatus status,
+        DateTimeOffset? nextAttemptAt,
+        string? errorCode,
+        string? providerMessageId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 30;
+        command.CommandText = """
+            SET NOCOUNT ON;
+            DECLARE @Updated TABLE ([Id] uniqueidentifier NOT NULL);
+            DECLARE @Now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            UPDATE [notifications].[OutboxMessages]
+            SET [Status] = @Status,
+                [NextAttemptAt] = @NextAttemptAt,
+                [LockedUntil] = NULL,
+                [LockToken] = NULL,
+                [UpdatedAt] = @Now,
+                [SentAt] = CASE WHEN @Status = @Sent
+                    THEN @Now ELSE [SentAt] END,
+                [ProviderMessageId] = CASE WHEN @Status = @Sent
+                    THEN @ProviderMessageId ELSE [ProviderMessageId] END,
+                [LastErrorCode] = @ErrorCode,
+                [LastError] = NULL
+            OUTPUT INSERTED.[Id] INTO @Updated
+            WHERE [Id] = @Id
+                AND (@SourceSystem IS NULL OR [SourceSystem] COLLATE Latin1_General_100_BIN2 = @SourceSystem)
+                AND [Status] = @Processing
+                AND [LockToken] = @LockToken
+                AND [LockedUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            SELECT COUNT(*) FROM @Updated;
+            """;
+        AddParameter(command, "@Id", DbType.Guid, notificationId);
+        AddParameter(command, "@LockToken", DbType.Guid, lockToken);
+        AddParameter(command, "@SourceSystem", DbType.String, (object?)_sourceSystem ?? DBNull.Value, 128);
+        AddParameter(command, "@Processing", DbType.Byte, (byte)NotificationOutboxStatus.Processing);
+        AddParameter(command, "@Sent", DbType.Byte, (byte)NotificationOutboxStatus.Sent);
+        AddParameter(command, "@Status", DbType.Byte, (byte)status);
+        AddParameter(command, "@NextAttemptAt", DbType.DateTimeOffset, (object?)nextAttemptAt ?? DBNull.Value);
+        AddParameter(command, "@ErrorCode", DbType.String, (object?)errorCode ?? DBNull.Value, 128);
+        AddParameter(command, "@ProviderMessageId", DbType.String, (object?)providerMessageId ?? DBNull.Value, 256);
+        return (int?)await command.ExecuteScalarAsync(cancellationToken) == 1;
     }
 
     /// <summary>
@@ -543,6 +545,8 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
+            SET NOCOUNT ON;
+            DECLARE @Updated TABLE ([Id] uniqueidentifier NOT NULL);
             UPDATE [notifications].[OutboxMessages]
             SET
                 [Status] = @DeadLetter,
@@ -552,21 +556,23 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
                 [UpdatedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
                 [LastErrorCode] = @ErrorCode,
                 [LastError] = NULL
+            OUTPUT INSERTED.[Id] INTO @Updated
             WHERE
                 [Id] = @Id
                 AND [Status] = @Processing
                 AND [LockToken] = @LockToken;
+            SELECT COUNT(*) FROM @Updated;
             """;
 
         AddParameter(command, "@DeadLetter", DbType.Byte, (byte)NotificationOutboxStatus.DeadLetter);
-        AddParameter(command, "@ErrorCode", DbType.String, errorCode);
+        AddParameter(command, "@ErrorCode", DbType.String, errorCode, 128);
         AddParameter(command, "@Id", DbType.Guid, notificationId);
         AddParameter(command, "@Processing", DbType.Byte, (byte)NotificationOutboxStatus.Processing);
         AddParameter(command, "@LockToken", DbType.Guid, lockToken);
 
-        var updated = await command.ExecuteNonQueryAsync(cancellationToken);
+        var updated = await command.ExecuteScalarAsync(cancellationToken);
 
-        if (updated != 1)
+        if (updated is not int count || count != 1)
         {
             throw new InvalidOperationException(
                 "An invalid Outbox payload could not be moved to DeadLetter.");
@@ -644,16 +650,19 @@ public sealed class SqlServerNotificationOutboxStore : INotificationOutboxStore
     /// <param name="name">Name of the SQL command parameter.</param>
     /// <param name="type">Database type of the SQL parameter.</param>
     /// <param name="value">Parameter value, using DBNull.Value to represent SQL null.</param>
+    /// <param name="size">Optional declared SQL string length; zero leaves provider inference enabled.</param>
     private static void AddParameter(
         DbCommand command,
         string name,
         DbType type,
-        object value)
+        object value,
+        int size = 0)
     {
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.DbType = type;
         parameter.Value = value;
+        if (size > 0) parameter.Size = size;
         command.Parameters.Add(parameter);
     }
 

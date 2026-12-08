@@ -222,7 +222,7 @@ sequenceDiagram
 - net8.0
 - net10.0
 
-نسخه EF Core باید متناسب با Target انتخاب شود؛ EF Core 8 برای net8.0 و EF Core 10 برای net10.0. سایر وابستگی‌ها نیز باید برای هر دو Target تست شوند.
+Persistence در تمام Runtime با ADO.NET انجام می‌شود و EF Core حذف شده است. وابستگی‌ها برای هر دو Target تست می‌شوند.
 
 ## ۱۲. Logging و مشاهده‌پذیری
 

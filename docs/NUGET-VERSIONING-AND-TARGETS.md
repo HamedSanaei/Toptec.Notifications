@@ -98,24 +98,15 @@ flowchart TB
 
 نسخه Packageهای NuGet با Central Package Management در Directory.Packages.props نگهداری می‌شود.
 
-Infrastructure به EF Core وابسته است؛ بنابراین نسخه EF Core باید با Target سازگار باشد:
-
-| Target | EF Core SQL Server | EF Core Design |
-|---|---|---|
-| net8.0 | 8.0.34 | 8.0.34 |
-| net10.0 | 10.0.15 | 10.0.15 |
-
-EF Core 10 فقط برای net10.0 و EF Core 8 فقط برای net8.0 Restore می‌شود. Package مربوط به EF Core Design در Infrastructure با PrivateAssets=all تعریف شده و Dependency زمان اجرا برای مصرف‌کننده ایجاد نمی‌کند. ابزار dotnet-ef با نسخه 8.0.34 در فایل .config/dotnet-tools.json تثبیت شده است تا Migration و SQL Script از Target net8.0 تولید شوند؛ همان Migration در هر دو Target Build و تست می‌شود.
-
-ClientSdk از EF Core استفاده نمی‌کند و برای SQL از ADO.NET و Microsoft.Data.SqlClient استفاده می‌کند. Telegram.Bot فقط در Infrastructure قرار دارد.
+Infrastructure و ClientSdk هر دو از ADO.NET و Microsoft.Data.SqlClient نسخه تثبیت‌شده در Directory.Packages.props استفاده می‌کنند. EF Core و ابزار Migration آن از تمام پروژه‌ها حذف شده‌اند؛ SQL Scriptهای نسخه‌بندی‌شده مستقل از Target Framework هستند. Telegram.Bot فقط در Infrastructure قرار دارد.
 
 ## ۸. مرز وابستگی‌های هر پروژه
 
 | فناوری | Domain | Application | Infrastructure | Hosting | ClientSdk |
 |---|:---:|:---:|:---:|:---:|:---:|
-| EF Core | خیر | خیر | بله | انتقالی | خیر |
+| EF Core | خیر | خیر | خیر | خیر | خیر |
 | Telegram.Bot | خیر | خیر | بله | انتقالی | خیر |
-| Microsoft.Data.SqlClient | خیر | خیر | در صورت نیاز | انتقالی | بله |
+| Microsoft.Data.SqlClient | خیر | خیر | بله | انتقالی | بله |
 | Microsoft.Extensions.Logging.Abstractions | خیر | در صورت نیاز | بله | بله | بله |
 | Microsoft.Extensions.Hosting | خیر | خیر | خیر | بله | خیر |
 | ASP.NET Core | خیر | خیر | خیر | خیر | خیر |
@@ -182,7 +173,7 @@ flowchart TD
 - بررسی Dependency Metadata هر Package.
 - نصب ClientSdk و Hosting در یک پروژه نمونه مستقل.
 - تأیید اینکه مصرف‌کننده فقط دو Package مستقیم لازم دارد.
-- عدم حضور EF Core و Telegram.Bot در Dependencyهای ClientSdk.
+- عدم حضور EF Core در Dependencyهای همه Packageها و عدم حضور Telegram.Bot در ClientSdk.
 - عدم وجود وابستگی به ASP.NET Core، IdentityServer یا Insurance AI.
 - تولید Migration Script نسخه‌دار.
 - یکسان بودن Product Version پنج Package.

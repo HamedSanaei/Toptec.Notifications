@@ -36,7 +36,7 @@
 - همه پروژه‌های اصلی و تست‌ها net8.0 و net10.0 را هدف می‌گیرند.
 - Hosting یک Class Library است و BackgroundService را در Process مصرف‌کننده اجرا می‌کند.
 - Outbox در دیتابیس مصرف‌کننده و در Schema ثابت notifications قرار می‌گیرد.
-- ClientSdk برای نوشتن Outbox از ADO.NET استفاده می‌کند و EF Core ندارد.
+- ClientSdk و Infrastructure برای تمام عملیات SQL از ADO.NET استفاده می‌کنند و هیچ پکیجی به EF Core وابسته نیست.
 - Migrationها در Infrastructure نگهداری و به‌صورت SQL Artifact تحویل می‌شوند؛ در Startup اجرا نمی‌شوند.
 - Telegram.Bot فقط در Infrastructure مجاز است.
 - خطای ثبت اعلان نباید عملیات کسب‌وکار را Rollback کند.
